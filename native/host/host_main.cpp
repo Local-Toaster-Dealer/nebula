@@ -970,11 +970,11 @@ std::uint32_t gPlayersModsOn = 0;
 std::vector<galaxy::modlog::StartPackage> gStartPackages;
 
 // The two folders the host reads from (the package layout):
-// - the program's folder (program_directory(), executable_path()): one for both CPU levels, since Nebula.exe and
-//   Nebula-x86-64-v2.exe lie side by side. Tables, dxc\, nebula-import.exe, the restart's and the
+// - the program's folder (program_directory(), executable_path()): one for every CPU level, since Nebula.exe,
+//   Nebula-x86-64-v2.exe and Nebula-x86-64.exe lie side by side. Tables, dxc\, nebula-import.exe, the restart's and the
 //   crash report's program come from there.
-// - module_folder(): the folder of the game module actually loaded (the program's folder, its x86-64-v2 folder on a CPU
-//   without x86-64-v3, or --module's folder). Everything that belongs to one build of the module is read from here,
+// - module_folder(): the folder of the game module actually loaded (the program's folder, its x86-64-v2 or x86-64 folder
+//   for a lower CPU level, or --module's folder). Everything that belongs to one build of the module is read from here,
 //   never from the program's folder: each CPU folder holds its own module and the files made with it.
 fs::path gModuleFolder;
 
@@ -982,15 +982,29 @@ fs::path gModuleFolder;
     return gModuleFolder;
 }
 
-// The module beside the program for this CPU: on x86-64 Windows and Linux, x86-64-v2 holds the build for a CPU without
-// x86-64-v3 (native/build.ps1, platform/linux/build_linux.sh).
+// The module beside the program for this CPU: on Windows, x86-64-v2 holds the build for a CPU with x86-64-v2 only and
+// x86-64 the build for the baseline (native/build.ps1). On Linux the package carries two levels: x86-64-v2 holds the
+// build for a CPU without x86-64-v3 (platform/linux/build_linux.sh).
 fs::path default_module_path(const fs::path& program_folder) {
     fs::path module = program_folder;
 #if NEBULA_CPU_LEVEL_X86 && (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__)))
+#if defined(_WIN32)
+    const NebulaCpuLevel level = cpu_level_x86();
+    if (level != NebulaCpuLevel::kV3) {
+        if (level == NebulaCpuLevel::kV2) {
+            module /= "x86-64-v2";
+            log_line("host:", "the CPU lacks x86-64-v3: the x86-64-v2 game module");
+        } else {
+            module /= "x86-64";
+            log_line("host:", "the CPU lacks x86-64-v2: the x86-64 game module");
+        }
+    }
+#else
     if (!cpu_runs_x86_64_v3()) {
         module /= "x86-64-v2";
         log_line("host:", "the CPU lacks x86-64-v3: the x86-64-v2 game module");
     }
+#endif
 #endif
 #if defined(_WIN32)
     return module / "smg_game.dll";
@@ -8651,7 +8665,7 @@ int main(int argc, char** argv) {
 #endif
         return fs::path(argv[index]);
     };
-    // The module beside the program for this CPU (default_module_path: x86-64-v2 on a CPU without x86-64-v3).
+    // The module beside the program for this CPU (default_module_path: x86-64-v2 or x86-64 on a lower CPU).
     const auto default_module = [&] {
 #if defined(_WIN32)
         return default_module_path(arg_path(0).parent_path());
