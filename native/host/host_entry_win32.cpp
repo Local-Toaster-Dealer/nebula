@@ -46,7 +46,9 @@ void write_error(const char* text) {
     OutputDebugStringA(text);
 }
 
-__declspec(noinline) DWORD run_fallback_build(const wchar_t* suffix) {
+// drop_chars: name characters to remove before the suffix, for the x86-64-v2 build whose own name ends in -x86-64-v2
+// (<name>-x86-64-v2.exe falls back to <name>-x86-64.exe, not <name>-x86-64-v2-x86-64.exe; Release #2, 12-29).
+__declspec(noinline) DWORD run_fallback_build(const wchar_t* suffix, DWORD drop_chars) {
     const HANDLE heap = GetProcessHeap();
     constexpr DWORD kPathChars = 32768u;
     DWORD suffix_chars = 0;
@@ -58,6 +60,7 @@ __declspec(noinline) DWORD run_fallback_build(const wchar_t* suffix) {
     if (length == 0u || length >= kPathChars) return ERROR_FILENAME_EXCED_RANGE;
     // <name>.exe -> <name><suffix>
     if (length > 4u && path[length - 4u] == L'.') length -= 4u;
+    if (drop_chars != 0u && length > drop_chars) length -= drop_chars;
     for (DWORD i = 0; i < suffix_chars; ++i) path[length + i] = suffix[i];
     DWORD code = 1u;
     if (!nebula_run_sibling(path, &code)) {
@@ -190,10 +193,11 @@ extern "C" DWORD nebula_host_entry(LPVOID peb) {
 #if NEBULA_HOST_ENTRY_LEVEL == 3
     const NebulaCpuLevel level = cpu_level_x86();
     if (level == NebulaCpuLevel::kV3) return mainCRTStartup(peb);
-    ExitProcess(run_fallback_build(level == NebulaCpuLevel::kV2 ? L"-x86-64-v2.exe" : L"-x86-64.exe"));
+    ExitProcess(run_fallback_build(level == NebulaCpuLevel::kV2 ? L"-x86-64-v2.exe" : L"-x86-64.exe", 0u));
 #elif NEBULA_HOST_ENTRY_LEVEL == 2
     if (cpu_level_x86() == NebulaCpuLevel::kV2) return mainCRTStartup(peb);
-    ExitProcess(run_fallback_build(L"-x86-64.exe"));
+    // The name this file carries: -x86-64-v2 goes, then -x86-64 (10 characters).
+    ExitProcess(run_fallback_build(L"-x86-64.exe", 10u));
 #else
     return mainCRTStartup(peb);
 #endif
