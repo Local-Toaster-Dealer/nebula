@@ -1,11 +1,13 @@
 # Builds the game module (native/CMakeLists.txt) on Windows with clang++ and Ninja, inside the MSVC environment
 # (for the C runtime and Windows SDK libraries the link needs).
 #   native\build.ps1 -Petari native\petari -Build build\game [-Config Release] [-Target smg_game] [-Pgo] [-NoBaseline]
-#                    [-OnlyBaseline] [-Llvm <LLVM's bin folder>]
-# The module is built for x86-64-v3 into Build and again for x86-64-v2 into Build\x86-64-v2 (the host loads that one
-# on a CPU without x86-64-v3; a package carries both). -NoBaseline builds the first only, -OnlyBaseline the second only
-# (into the same folder as with both). -Target may name several targets, with spaces between. -Llvm names the LLVM that
-# builds it (21 or later: the row generator needs its libclang); by default the installed one.
+#                    [-OnlyBaseline] [-OnlySse2] [-Llvm <LLVM's bin folder>]
+# The module is built for x86-64-v3 into Build, again for x86-64-v2 into Build\x86-64-v2 (the host loads that one on a CPU
+# without x86-64-v3) and again for the x86-64 baseline (SSE2) into Build\x86-64 (on a CPU without x86-64-v2; a package
+# carries all three). -NoBaseline builds the x86-64-v3 module only; -OnlyBaseline builds the x86-64-v2 one only and
+# -OnlySse2 the x86-64 baseline one only (into the same folders as with all three). -Target may name several targets,
+# with spaces between. -Llvm names the LLVM that builds it (21 or later: the row generator needs its libclang); by
+# default the installed one.
 param(
     [Parameter(Mandatory = $true)][string]$Petari,
     [Parameter(Mandatory = $true)][string]$Build,
@@ -15,10 +17,12 @@ param(
     [string]$ProfileFlags = "",
     [switch]$NoBaseline,
     [switch]$OnlyBaseline,
+    [switch]$OnlySse2,
     [string]$Llvm = "C:\Program Files\LLVM\bin"
 )
 $ErrorActionPreference = "Stop"
-if ($NoBaseline -and $OnlyBaseline) { throw "-NoBaseline and -OnlyBaseline leave nothing to build" }
+if ($NoBaseline -and ($OnlyBaseline -or $OnlySse2)) { throw "-NoBaseline and -OnlyBaseline/-OnlySse2 leave nothing to build" }
+if ($OnlyBaseline -and $OnlySse2) { throw "-OnlyBaseline and -OnlySse2 are two different builds" }
 $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
 $vcvars = Join-Path $vs "VC\Auxiliary\Build\vcvars64.bat"
 $cmake = Join-Path $vs "Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
@@ -33,15 +37,19 @@ $src = $PSScriptRoot.Replace("\", "/")
 $Petari = $Petari.Replace("\", "/")
 $Build = $Build.Replace("\", "/")
 $levels = [ordered]@{ "x86-64-v3" = $Build }
-if (-not $NoBaseline) { $levels["x86-64-v2"] = "$Build/x86-64-v2" }
-if ($OnlyBaseline) { $levels.Remove("x86-64-v3") }
+if (-not $NoBaseline) {
+    $levels["x86-64-v2"] = "$Build/x86-64-v2"
+    $levels["x86-64"] = "$Build/x86-64"
+}
+if ($OnlyBaseline) { $levels.Remove("x86-64-v3"); $levels.Remove("x86-64") }
+if ($OnlySse2) { $levels.Remove("x86-64-v3"); $levels.Remove("x86-64-v2") }
 # vcvars64.bat runs vswhere.exe from PATH.
 $env:PATH = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer;$env:PATH"
 foreach ($level in $levels.Keys) {
     $folder = $levels[$level]
     # -Pgo: the profile renamed to this folder's paths (native/pgo/rekey.py: a function in an unnamed namespace is named by
     # the path it was compiled from), made between configuring, which writes the sources' paths, and building. The copy is
-    # placed first so that the configure finds a profile.
+    # placed first so that the configure finds a profile. Each CPU level's folder keeps its own copy.
     $profileUse = ""
     if ($Pgo) {
         $profileCopy = "$folder/pgo/game.profdata"
