@@ -33,9 +33,9 @@ finally:
 BUILD_TOOLS = ("cl.exe", "clang.exe", "clang++.exe", "clang-cl.exe", "link.exe", "lld-link.exe", "ninja.exe",
                "cmake.exe", "msbuild.exe", "cargo.exe", "rustc.exe")
 # The game's programs as the repository names them (luma_test.py's table of the Windows programs, gate.py EXES, and the
-# installer's list: each with its x86-64-v2 twin).
-GAME_PROGRAMS = ("nebula.exe", "nebulatest.exe", "nebulavk.exe", "nebulad11.exe", "nebula-x86-64-v2.exe", "nebulavk-x86-64-v2.exe",
-                 "nebulad11-x86-64-v2.exe")
+# installer's list: each with its x86-64 and x86-64-v2 twins).
+GAME_PROGRAMS = ("nebula.exe", "nebulatest.exe", "nebulavk.exe", "nebulad11.exe", "nebula-x86-64.exe", "nebulavk-x86-64.exe",
+                 "nebulad11-x86-64.exe", "nebula-x86-64-v2.exe", "nebulavk-x86-64-v2.exe", "nebulad11-x86-64-v2.exe")
 WAIT_MINUTES = 30.0
 LOOK_SECONDS = 30.0
 CARD_LIMIT = 10.0  # percent: other programs' use of the card above this makes a measure not trusted
