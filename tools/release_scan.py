@@ -65,7 +65,7 @@ VENDOR_PART = re.compile(r"^(?:nvngx_[a-z0-9_]+\.(?:dll|so)|sl\.[a-z0-9_.]+\.dll
 DENOISER_ARCHIVE = re.compile(r"^nebula-nrd-[a-z0-9]+\.zip!(?:lib)?nebula_nrd\.[a-z]+$")
 # A program that must hold the ray tracer: the Windows programs that draw with Direct3D 12 or Vulkan, in Setup's app folder
 # (start\Nebula.exe is only the starter) or as files of a folder, and the Linux program, in the archive (files/nebula) or in the AppImage.
-TRACER_PROGRAM = re.compile(r"(?:> app/|^(?!start\\)(?:[^!>]*\\)?)Nebula(?:Vk)?(?:-x86-64-v2)?\.exe$|(?:!(?:[^!]*/)?files/|AppImage > )nebula$")
+TRACER_PROGRAM = re.compile(r"(?:> app/|^(?!start\\)(?:[^!>]*\\)?)Nebula(?:Vk)?(?:-x86-64-v2|-x86-64)?\.exe$|(?:!(?:[^!]*/)?files/|AppImage > )nebula$")
 # Only a program built with the tracer's shaders holds it (runtime/src/render/rt/rt_shaders.cpp).
 TRACER_TEXT = b"[dev-shaders] dev/rt_shaders.bin refused"
 BROKEN_ZIP = (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError, ValueError)
