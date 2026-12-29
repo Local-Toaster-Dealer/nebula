@@ -82,8 +82,8 @@ $current = Get-Content -Raw (Join-Path $root 'current.json') | ConvertFrom-Json
 Check ($current.version -eq $Version) "current.json names $($current.version)"
 Check (Version-Intact $Version) "every file install.json names is there with its hash"
 $dir = Join-Path $root "versions\$Version"
-$programs = @('Nebula', 'Nebula-x86-64-v2', 'NebulaVk', 'NebulaVk-x86-64-v2', 'NebulaD11', 'NebulaD11-x86-64-v2')
-$modules = if ($NoMods) { @('smg_game_plain.dll', 'x86-64-v2\smg_game_plain.dll') } else { @('smg_game.dll', 'smg_game_plain.dll', 'x86-64-v2\smg_game.dll', 'x86-64-v2\smg_game_plain.dll') }
+$programs = @('Nebula', 'Nebula-x86-64', 'Nebula-x86-64-v2', 'NebulaVk', 'NebulaVk-x86-64', 'NebulaVk-x86-64-v2', 'NebulaD11', 'NebulaD11-x86-64', 'NebulaD11-x86-64-v2')
+$modules = if ($NoMods) { @('smg_game_plain.dll', 'x86-64\smg_game_plain.dll', 'x86-64-v2\smg_game_plain.dll') } else { @('smg_game.dll', 'smg_game_plain.dll', 'x86-64\smg_game.dll', 'x86-64\smg_game_plain.dll', 'x86-64-v2\smg_game.dll', 'x86-64-v2\smg_game_plain.dll') }
 $missing = @($programs | ForEach-Object { "$_.exe" }) + $modules + @('D3D12\D3D12Core.dll', 'nebula-import.exe') | Where-Object { -not (Test-Path -LiteralPath (Join-Path $dir $_)) }
 Check ($missing.Count -eq 0) "the installed version has its programs, game modules, Direct3D 12 runtime and importer$(if ($missing.Count) { ' (missing: ' + ($missing -join ', ') + ')' })"
 $parts = @('nebula_test_extension.dll', 'luma-test.dll') | Where-Object { Test-Path -LiteralPath (Join-Path $dir $_) }
