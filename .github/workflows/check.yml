@@ -287,11 +287,11 @@ jobs:
     timeout-minutes: 240
     env:
       NEBULA_REQUIRE_NASM: 'ON'
-    # Both CPU levels at once, as the release builds them.
+    # All three CPU levels at once, as the release builds them.
     strategy:
       fail-fast: false
       matrix:
-        level: [avx2, x86-64-v2]
+        level: [avx2, x86-64, x86-64-v2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
       - uses: ./.github/actions/luma-cache
@@ -313,7 +313,7 @@ jobs:
         run: |
           $build = Join-Path $env:RUNNER_TEMP 'game'
           $llvm = Join-Path $env:RUNNER_TEMP 'llvm\bin'
-          $one = if ($env:LEVEL -eq 'x86-64-v2') { @{ OnlyBaseline = $true } } else { @{ NoBaseline = $true } }
+          $one = if ($env:LEVEL -eq 'x86-64') { @{ OnlySse2 = $true } } elseif ($env:LEVEL -eq 'x86-64-v2') { @{ OnlyBaseline = $true } } else { @{ NoBaseline = $true } }
           & .\native\build.ps1 -Petari native\petari -Build $build -Llvm $llvm -Target all @one
           $built = $LASTEXITCODE
           # The runner ends sccache's server with the step: its figures are asked for here, and it is told to write what it holds.
