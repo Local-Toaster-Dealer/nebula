@@ -90,14 +90,14 @@ def play(jobs, outputs, failing=()):
 ALSO = {"macos": ("macos-intel",)}
 PACKAGES = {
     "windows-setup": ("check-windows", {"release", "rt-dxil", "rt-spirv-linux", "windows-hosts", "windows-game", "windows-game-v2",
-                                        "windows-importer"}),
+                                        "windows-game-sse2", "windows-importer"}),
     "linux": ("check-linux", {"release", "ffx-shaders", "rt-spirv-linux", "linux-part", "linux-game"}),
     "macos": ("check-macos", {"release", "rt-spirv", "macos-part"}),
     "android": ("check-android", {"release", "ffx-shaders", "android-part", "android-game"}),
 }
 # What a package job takes files from: it waits for each by name.
 TAKES = {
-    "windows-setup": {"windows-hosts", "windows-game", "windows-game-v2", "windows-importer"},
+    "windows-setup": {"windows-hosts", "windows-game", "windows-game-v2", "windows-game-sse2", "windows-importer"},
     "linux": {"linux-part", "linux-game"},
     "android": {"android-part", "android-game"},
     "windows-hosts": {"rt-dxil", "rt-spirv-linux"},
@@ -117,7 +117,7 @@ def graph_faults(workflow):
                 bad.append("%s waits for %s" % (package, ", ".join(sorted(more))))
             if not {"lumakit", package, "release", *ALSO.get(package, ())} <= set(jobs[checks].needs):
                 bad.append("%s does not wait for its package and the LumaKit check" % checks)
-        for name in ("windows-game", "windows-game-v2", "windows-importer", "ffx-shaders", "rt-dxil", "rt-spirv", "rt-spirv-linux",
+        for name in ("windows-game", "windows-game-v2", "windows-game-sse2", "windows-importer", "ffx-shaders", "rt-dxil", "rt-spirv", "rt-spirv-linux",
                      "linux-game", "android-game"):
             if before(jobs, name) != {"release"}:
                 bad.append("%s could start at once and waits for more than the release job" % name)
@@ -134,7 +134,7 @@ def graph_faults(workflow):
         for name, legs in (("macos-part", "processor: [arm64, x86_64]"), ("macos-part", "build: [game, host]"),
                            ("linux-part", "part: [host]"), ("linux-game", "part: [game, game-v2]"),
                            ("windows-hosts", "program: [Nebula, NebulaVk, NebulaD11]"),
-                           ("windows-game", "level: [avx2]"), ("windows-game-v2", "level: [x86-64-v2]"),
+                           ("windows-game", "level: [avx2]"), ("windows-game-v2", "level: [x86-64-v2]"), ("windows-game-sse2", "level: [x86-64]"),
                            ("android-part", "abi: [arm64-v8a, x86_64]"), ("android-game", "abi: [arm64-v8a, x86_64]")):
             if "        %s\n" % legs not in jobs[name].text or "      fail-fast: false\n" not in jobs[name].text:
                 bad.append("%s does not build its parts at the same time" % name)
@@ -180,8 +180,8 @@ for what, taken, given in (
         ("a Linux build without its x86-64-v2 part", "part: [game, game-v2]", "part: [game]"),
         ("a Linux package that does not wait for its game modules", "needs: [release, linux-part, linux-game]", "needs: [release, linux-part]"),
         ("an Android app that does not wait for its game modules", "needs: [release, android-part, android-game]", "needs: [release, android-part]"),
-        ("a Setup that does not wait for the x86-64-v2 game module", "windows-game, windows-game-v2, windows-importer]",
-         "windows-game, windows-importer]"),
+        ("a Setup that does not wait for the x86-64-v2 game module", "windows-game, windows-game-v2, windows-game-sse2, windows-importer]",
+         "windows-game, windows-game-sse2, windows-importer]"),
         ("a LumaKit check that waits for both game modules", "    needs: [release, windows-game]\n",
          "    needs: [release, windows-game, windows-game-v2]\n"),
         ("Windows programs that do not wait for their tracer", "    needs: [release, rt-dxil, rt-spirv-linux]\n", "    needs: release\n"),
@@ -244,6 +244,8 @@ KEPT = (
     ("windows-hosts", "python -X utf8 -I tools/windows_shader_compilers.py use $build\n            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }"),
     ("windows-hosts", "uses: ./.github/actions/shader-compilers"),
     ("windows-hosts", "level: x86-64-v2"),
+    ("windows-hosts", "level: [avx2, x86-64, x86-64-v2]"),
+    ("windows-hosts", "-DNEBULA_HOST_BASELINE_SSE2=${{ matrix.sse2 }}"),
     ("windows-hosts", "cmake --build $build --target $targets"),
     ("windows-hosts", "NEBULA_REQUIRE_NASM: 'ON'"),
     ("windows-hosts", "uses: ./.github/actions/nasm"),
@@ -262,6 +264,9 @@ KEPT = (
     ("windows-game-v2", "level: [x86-64-v2]"),
     ("windows-game-v2", "steps: *windows-game-steps"),
     ("windows-game-v2", "NEBULA_REQUIRE_NASM: 'ON'"),
+    ("windows-game-sse2", "level: [x86-64]"),
+    ("windows-game-sse2", "steps: *windows-game-steps"),
+    ("windows-game-sse2", "NEBULA_REQUIRE_NASM: 'ON'"),
     ("linux-part", "steps: &linux-part-steps"),
     ("linux-part", "uses: ./.github/actions/luma-cache"),
     ("linux-part", 'build_linux.sh -o "${{ matrix.part }}" -l "$RUNNER_TEMP/llvm" -w "$RUNNER_TEMP/work"\n'),
@@ -283,9 +288,10 @@ KEPT = (
     ("windows-importer", "-ImporterOnly (Join-Path $env:RUNNER_TEMP 'importer')"),
     ("windows-setup", "-Importer (Join-Path $temp 'importer')"),
     ("windows-setup", "uses: ./.github/actions/start-check-windows"),
-    ("windows-setup", "programs: Nebula NebulaVk NebulaD11 Nebula-x86-64-v2 NebulaVk-x86-64-v2 NebulaD11-x86-64-v2"),
+    ("windows-setup", "programs: Nebula NebulaVk NebulaD11 Nebula-x86-64 NebulaVk-x86-64 NebulaD11-x86-64 Nebula-x86-64-v2 NebulaVk-x86-64-v2 NebulaD11-x86-64-v2"),
     ("windows-setup", ".\\installer\\tests\\run-setup-ci.ps1"),
     ("windows-setup", "tools/check_fsr3_package.py \"$RUNNER_TEMP/bin/Nebula.exe\" \"$RUNNER_TEMP/bin/NebulaVk.exe\" "
+                      "\"$RUNNER_TEMP/bin/Nebula-x86-64.exe\" \"$RUNNER_TEMP/bin/NebulaVk-x86-64.exe\" "
                       "\"$RUNNER_TEMP/bin/Nebula-x86-64-v2.exe\" \"$RUNNER_TEMP/bin/NebulaVk-x86-64-v2.exe\""),
     ("windows-setup", "tools/check_mod_support_package.py"),
     ("windows-setup", "tools/release_manifest.py"),

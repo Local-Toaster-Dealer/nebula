@@ -1,19 +1,26 @@
 // SPDX-FileCopyrightText: 2026 keepvaibin
 // SPDX-License-Identifier: GPL-3.0-only
-// The entry point of the Windows x64 host built for AVX2 (root CMakeLists.txt, nebula_host_cpu_entry: compiled without
-// AVX, linked with /ENTRY). It runs before the C runtime, any static initialiser or any code built for AVX2. A CPU with
-// x86-64-v3 goes straight on to the C runtime's start. A CPU without it runs the SSE4.2 build beside this program
-// (<name>-x86-64-v2.exe) with this process's command line, startup information, inherited handles, environment and
-// working folder, waits for it and ends with its exit code, so a caller sees one process's lifetime and code. The child
-// is in a job that ends it when this process ends (a caller ending this process ends the game); processes the child
-// starts (a restart, the crash report, the cooker) leave the job and live on their own as before. Only kernel32.
+// The entry point of the Windows x64 hosts built above the baseline (root CMakeLists.txt, nebula_host_cpu_entry:
+// compiled without AVX or SSE4.2, linked with /ENTRY). It runs before the C runtime, any static initialiser or any
+// code built for a higher CPU level. NEBULA_HOST_ENTRY_LEVEL says which build this is:
+//   3 (x86-64-v3, AVX2): a CPU with x86-64-v3 goes straight on to the C runtime's start. A CPU with only x86-64-v2 runs
+//     <name>-x86-64-v2.exe beside this program, and any other CPU runs <name>-x86-64.exe (the baseline build).
+//   2 (x86-64-v2, SSE4.2): a CPU with x86-64-v2 goes straight on; any other CPU runs <name>-x86-64.exe.
+// The child gets this process's command line, startup information, inherited handles, environment and working folder,
+// waits for it and ends with its exit code, so a caller sees one process's lifetime and code. The child is in a job
+// that ends it when this process ends (a caller ending this process ends the game); processes the child starts (a
+// restart, the crash report, the cooker) leave the job and live on their own as before. Only kernel32.
 // nebula_run_sibling (run_sibling_win32.h) is that start and wait, also the Direct3D 12 host's hand-off to
-// NebulaD11 (host_main.cpp): every x64 host links this file; only the AVX2 one enters here.
+// NebulaD11 (host_main.cpp): every x64 host links this file; only the hosts above the baseline enter here.
 #if defined(_WIN32) && defined(_M_X64)
 #include "galaxy/windows_api.h"
 
 #include "cpu_level_x86.h"
 #include "run_sibling_win32.h"
+
+#ifndef NEBULA_HOST_ENTRY_LEVEL
+#define NEBULA_HOST_ENTRY_LEVEL 3
+#endif
 
 extern "C" DWORD mainCRTStartup(LPVOID);
 
@@ -39,22 +46,23 @@ void write_error(const char* text) {
     OutputDebugStringA(text);
 }
 
-__declspec(noinline) DWORD run_baseline_build() {
+__declspec(noinline) DWORD run_fallback_build(const wchar_t* suffix) {
     const HANDLE heap = GetProcessHeap();
     constexpr DWORD kPathChars = 32768u;
-    constexpr wchar_t kSuffix[] = L"-x86-64-v2.exe";
-    constexpr DWORD kSuffixChars = sizeof(kSuffix) / sizeof(kSuffix[0]);  // with the terminator
-    auto* path = static_cast<wchar_t*>(HeapAlloc(heap, 0, (kPathChars + kSuffixChars) * sizeof(wchar_t)));
+    DWORD suffix_chars = 0;
+    while (suffix[suffix_chars] != L'\0') ++suffix_chars;
+    ++suffix_chars;  // with the terminator
+    auto* path = static_cast<wchar_t*>(HeapAlloc(heap, 0, (kPathChars + suffix_chars) * sizeof(wchar_t)));
     if (path == nullptr) return ERROR_OUTOFMEMORY;
     DWORD length = GetModuleFileNameW(nullptr, path, kPathChars);
     if (length == 0u || length >= kPathChars) return ERROR_FILENAME_EXCED_RANGE;
-    // <name>.exe -> <name>-x86-64-v2.exe
+    // <name>.exe -> <name><suffix>
     if (length > 4u && path[length - 4u] == L'.') length -= 4u;
-    for (DWORD i = 0; i < kSuffixChars; ++i) path[length + i] = kSuffix[i];
+    for (DWORD i = 0; i < suffix_chars; ++i) path[length + i] = suffix[i];
     DWORD code = 1u;
     if (!nebula_run_sibling(path, &code)) {
         const DWORD error = GetLastError();
-        write_error("host: the CPU lacks x86-64-v3 and the x86-64-v2 build beside the program did not start or was lost\n");
+        write_error("host: the CPU lacks the features this program needs and the fallback build beside the program did not start or was lost\n");
         return error != 0u ? error : ERROR_FILE_NOT_FOUND;
     }
     return code;
@@ -179,7 +187,15 @@ extern "C" int nebula_run_sibling_with(const wchar_t* path, unsigned long* exit_
 
 // No buffer security check here (compiled /GS-): the C runtime sets the cookie after this frame exists.
 extern "C" DWORD nebula_host_entry(LPVOID peb) {
-    if (cpu_runs_x86_64_v3()) return mainCRTStartup(peb);
-    ExitProcess(run_baseline_build());
+#if NEBULA_HOST_ENTRY_LEVEL == 3
+    const NebulaCpuLevel level = cpu_level_x86();
+    if (level == NebulaCpuLevel::kV3) return mainCRTStartup(peb);
+    ExitProcess(run_fallback_build(level == NebulaCpuLevel::kV2 ? L"-x86-64-v2.exe" : L"-x86-64.exe"));
+#elif NEBULA_HOST_ENTRY_LEVEL == 2
+    if (cpu_level_x86() == NebulaCpuLevel::kV2) return mainCRTStartup(peb);
+    ExitProcess(run_fallback_build(L"-x86-64.exe"));
+#else
+    return mainCRTStartup(peb);
+#endif
 }
 #endif

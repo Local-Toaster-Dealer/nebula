@@ -5,6 +5,7 @@
 //   <root>\Nebula.exe [game arguments]
 //   -> <root>\versions\<version>\Nebula.exe --pak <content>\game.pak --saves <data>\saves [--data <root>\data] [game arguments]
 #include "text.h"
+#include "../../native/host/cpu_level_x86.h"
 
 #pragma comment(lib, "user32.lib")
 
@@ -12,12 +13,16 @@ namespace nebula::start {
 
 namespace {
 
-// The program for this CPU: Nebula.exe needs AVX2; the x86-64-v2 build (SSE4.2) runs everywhere else. Starting that one
-// directly spares the game a second process.
+// The program for this CPU: Nebula.exe is built for x86-64-v3 (AVX2), Nebula-x86-64-v2.exe for x86-64-v2 (SSE4.2) and
+// Nebula-x86-64.exe for the x86-64 baseline (SSE2). Starting the right one directly spares the game a fallback process.
+// The CPU is read from CPUID as the host's own entry point reads it (native/host/cpu_level_x86.h).
 wstring GameProgram(const wstring& versionDir) {
-    constexpr DWORD kAvx2 = 40;  // PF_AVX2_INSTRUCTIONS_AVAILABLE
-    wstring v2 = PathCombine(versionDir, L"Nebula-x86-64-v2.exe");
-    if (!IsProcessorFeaturePresent(kAvx2) && FileExists(v2)) return v2;
+    const NebulaCpuLevel level = cpu_level_x86();
+    if (level == NebulaCpuLevel::kV2 || level == NebulaCpuLevel::kBaseline) {
+        const wstring name = level == NebulaCpuLevel::kV2 ? L"Nebula-x86-64-v2.exe" : L"Nebula-x86-64.exe";
+        const wstring chosen = PathCombine(versionDir, name);
+        if (FileExists(chosen)) return chosen;
+    }
     return PathCombine(versionDir, L"Nebula.exe");
 }
 

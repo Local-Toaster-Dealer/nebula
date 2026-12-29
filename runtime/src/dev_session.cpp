@@ -112,18 +112,32 @@ std::wstring program_of(std::uint64_t process) {
     return path;
 }
 
-// True when this process is <name>-x86-64-v2.exe and `process` is <name>.exe beside it: the AVX2 program, whose entry runs
-// this build in its place on an older CPU (host_entry_win32.cpp) before any of the program's own code.
+// True when this process is <name>-x86-64-v2.exe or <name>-x86-64.exe and `process` is a program whose entry runs
+// this build in its place on an older CPU (host_entry_win32.cpp) before any of the program's own code: <name>.exe, or
+// <name>-x86-64-v2.exe when this is <name>-x86-64.exe.
 bool runs_in_place_of(std::uint64_t process) {
-    constexpr std::wstring_view kBaseline = L"-x86-64-v2.exe";
-    std::wstring own = program_of(GetCurrentProcessId());
+    const std::wstring own = program_of(GetCurrentProcessId());
     const std::wstring other = program_of(process);
-    if (own.size() <= kBaseline.size() || other.empty()) return false;
-    const std::size_t stem = own.size() - kBaseline.size();
-    if (CompareStringOrdinal(own.c_str() + stem, -1, kBaseline.data(), -1, TRUE) != CSTR_EQUAL) return false;
-    own.resize(stem);
-    own += L".exe";
-    return CompareStringOrdinal(own.c_str(), -1, other.c_str(), -1, TRUE) == CSTR_EQUAL;
+    if (other.empty()) return false;
+    struct Suffix {
+        const wchar_t* text;
+        std::size_t length;
+    };
+    constexpr Suffix kSuffixes[] = {{L"-x86-64-v2.exe", 14u}, {L"-x86-64.exe", 11u}};
+    for (const Suffix& suffix : kSuffixes) {
+        if (own.size() <= suffix.length) continue;
+        const std::size_t stem = own.size() - suffix.length;
+        if (CompareStringOrdinal(own.c_str() + stem, static_cast<int>(suffix.length), suffix.text, static_cast<int>(suffix.length), TRUE) != CSTR_EQUAL) continue;
+        std::wstring runner = own.substr(0u, stem);
+        std::wstring top = runner + L".exe";
+        if (CompareStringOrdinal(top.c_str(), -1, other.c_str(), -1, TRUE) == CSTR_EQUAL) return true;
+        if (suffix.length == 11u) {
+            std::wstring middle = runner + L"-x86-64-v2.exe";
+            if (CompareStringOrdinal(middle.c_str(), -1, other.c_str(), -1, TRUE) == CSTR_EQUAL) return true;
+        }
+        return false;
+    }
+    return false;
 }
 #endif
 
@@ -256,8 +270,13 @@ Facts this_start() {
     // A process number is given again once its process ended: one that started after this start is no parent of it.
     std::uint64_t parent = parent_of(own_process());
 #if defined(_WIN32)
-    // Started in the AVX2 program's place, the session was written for the start above that one.
-    if (runs_in_place_of(parent)) parent = parent_of(parent);
+    // Started in another program's place (the AVX2 or SSE4.2 host's fallback), the session was written for the start
+    // above that one (or above a chain of them).
+    for (int hop = 0; hop < 4 && parent != 0u && runs_in_place_of(parent); ++hop) {
+        const std::uint64_t next = parent_of(parent);
+        if (next == 0u || next == parent) break;
+        parent = next;
+    }
 #endif
     const Started theirs = parent == 0u ? Started{} : started(parent);
     const Started own = started(own_process());

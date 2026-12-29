@@ -418,10 +418,15 @@ std::filesystem::path renderer_program(RendererKind kind) {
     const std::wstring self = windows::executable_path();
     const std::size_t slash = self.find_last_of(L"\\/");
     if (base == nullptr || slash == std::wstring::npos) return {};
-    constexpr std::wstring_view kBaseline = L"-x86-64-v2.exe";
-    const bool baseline = self.size() > kBaseline.size() &&
-                          _wcsicmp(self.c_str() + self.size() - kBaseline.size(), kBaseline.data()) == 0;
-    std::filesystem::path path = self.substr(0u, slash + 1u) + base + (baseline ? L"-x86-64-v2.exe" : L".exe");
+    // This program's CPU-level suffix (-x86-64-v2.exe or -x86-64.exe): the renderer beside it is of the same level.
+    constexpr std::wstring_view kV2 = L"-x86-64-v2.exe";
+    constexpr std::wstring_view kBaseline64 = L"-x86-64.exe";
+    const auto ends_with = [&self](std::wstring_view suffix) {
+        return self.size() > suffix.size() &&
+               _wcsicmp(self.c_str() + self.size() - suffix.size(), std::wstring(suffix).c_str()) == 0;
+    };
+    const std::wstring suffix = ends_with(kV2) ? std::wstring(kV2) : ends_with(kBaseline64) ? std::wstring(kBaseline64) : L".exe";
+    std::filesystem::path path = self.substr(0u, slash + 1u) + base + suffix;
     return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES ? path : std::filesystem::path();
 }
 

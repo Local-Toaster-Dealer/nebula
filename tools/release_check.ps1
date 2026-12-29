@@ -496,7 +496,7 @@ for ($at = 0; $at -lt $shipped.Count; $at++) {
             if ($built.Count) { $failures.Add("$($item.Label): $($built.Count) paths of the machine that built it, the first $($built[0].Value)") }
         }
         # The programs that read mods, saves and the net check their indirect calls (D-43; CMakeLists.txt nebula_host_guard_link).
-        if ([IO.Path]::GetFileName($item.Full) -match '^Nebula(Vk|D11)?(-x86-64-v2)?\.exe$' -and -not [NebulaPayload]::GuardsCalls($item.Full)) {
+        if ([IO.Path]::GetFileName($item.Full) -match '^Nebula(Vk|D11)?(-x86-64|-x86-64-v2)?\.exe$' -and -not [NebulaPayload]::GuardsCalls($item.Full)) {
             $failures.Add("$($item.Label) is linked without control flow guard")
         }
         # 3b. Native programs only: the .NET builds of 1.0.0 and 1.0.1 were flagged, 1.0.2's native ones were not.

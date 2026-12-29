@@ -33,7 +33,7 @@ struct RendererCheck {
 [[nodiscard]] std::vector<CardRenderers> check_renderers_now(unsigned limit_ms);
 
 // The program of a renderer in this program's folder, of this program's CPU level (Nebula.exe, NebulaVk.exe and
-// NebulaD11.exe, or the -x86-64-v2 builds beside a -x86-64-v2 program); empty when it is not there.
+// NebulaD11.exe, or the -x86-64-v2 or -x86-64 builds beside a program of that CPU level); empty when it is not there.
 [[nodiscard]] std::filesystem::path renderer_program(RendererKind kind);
 
 }  // namespace galaxy::render

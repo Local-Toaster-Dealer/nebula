@@ -303,7 +303,8 @@ bool ran(const fs::path& program, const std::wstring& arguments) {
     return waited && code == 0;
 }
 
-// The AVX2 program runs its x86-64-v2 build in its place on an older CPU: that build's start is the one above both.
+// The AVX2 program runs its x86-64-v2 or x86-64 build in its place on an older CPU, and the x86-64-v2 program runs its
+// x86-64 build in its place on one without x86-64-v2: that build's start is the one above all of them.
 void started_in_place() {
     const fs::path base = galaxy::test_temp_path("nebula-dev-baseline");
     std::error_code error;
@@ -311,8 +312,9 @@ void started_in_place() {
     fs::create_directories(base);
     wchar_t self[MAX_PATH];
     GetModuleFileNameW(nullptr, self, MAX_PATH);
-    const fs::path program = base / "t.exe", baseline = base / "t-x86-64-v2.exe", other = base / "u-x86-64-v2.exe", said = base / "parent.txt";
-    for (const fs::path& copy : {program, baseline, other}) fs::copy_file(self, copy, error);
+    const fs::path program = base / "t.exe", v2 = base / "t-x86-64-v2.exe", sse2 = base / "t-x86-64.exe",
+                   other = base / "u-x86-64-v2.exe", otherSse2 = base / "u-x86-64.exe", said = base / "parent.txt";
+    for (const fs::path& copy : {program, v2, sse2, other, otherSse2}) fs::copy_file(self, copy, error);
     const auto parent_said = [&said] {
         std::ifstream in(said);
         std::uint64_t parent = 0;
@@ -320,11 +322,20 @@ void started_in_place() {
         return parent;
     };
     const std::wstring out = L"\"" + said.wstring() + L"\"";
-    check(ran(program, L"--run \"" + baseline.wstring() + L"\" " + out) && parent_said() == GetCurrentProcessId(),
+    check(ran(program, L"--run \"" + v2.wstring() + L"\" " + out) && parent_said() == GetCurrentProcessId(),
           "the x86-64-v2 build started by its program: the start is that program's");
+    fs::remove(said, error);
+    check(ran(program, L"--run \"" + sse2.wstring() + L"\" " + out) && parent_said() == GetCurrentProcessId(),
+          "the x86-64 build started by its program: the start is that program's");
+    fs::remove(said, error);
+    check(ran(v2, L"--run \"" + sse2.wstring() + L"\" " + out) && parent_said() == GetCurrentProcessId(),
+          "the x86-64 build started by the x86-64-v2 build: the start is that of the program above both");
     fs::remove(said, error);
     check(ran(program, L"--run \"" + other.wstring() + L"\" " + out) && parent_said() != GetCurrentProcessId() && parent_said() != 0,
           "another program's x86-64-v2 build: its parent stays its parent");
+    fs::remove(said, error);
+    check(ran(program, L"--run \"" + otherSse2.wstring() + L"\" " + out) && parent_said() != GetCurrentProcessId() && parent_said() != 0,
+          "another program's x86-64 build: its parent stays its parent");
     fs::remove_all(base, error);
 }
 #endif

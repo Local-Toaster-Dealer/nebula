@@ -90,20 +90,28 @@ if(MSVC)
     endforeach()
     # Sources and narrow literals are UTF-8 whatever the build machine's code page.
     add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/utf-8>)
-    # The host's CPU level, whatever machine builds it. The package carries the host twice, like the game module
-    # (native/build.ps1): AVX2 (x86-64-v3), and SSE4.2 (x86-64-v2, which Setup requires) from a second build tree
-    # configured with NEBULA_HOST_BASELINE, named <program>-x86-64-v2.exe beside it. The AVX2 program's entry point
-    # starts the SSE4.2 one where the CPU lacks x86-64-v3 (nebula_host_cpu_entry, native/host/host_entry_win32.cpp).
+    # The host's CPU level, whatever machine builds it. The package carries the host three times, like the game module
+    # (native/build.ps1): AVX2 (x86-64-v3), SSE4.2 (x86-64-v2) from a second build tree configured with
+    # NEBULA_HOST_BASELINE, named <program>-x86-64-v2.exe beside it, and the x86-64 baseline (SSE2) from a third tree
+    # configured with NEBULA_HOST_BASELINE_SSE2, named <program>-x86-64.exe. The higher programs' entry points start
+    # the lower build where the CPU lacks their level (nebula_host_cpu_entry, native/host/host_entry_win32.cpp).
     option(NEBULA_HOST_BASELINE "Build the SSE4.2 host the AVX2 host starts on CPUs without x86-64-v3 (<program>-x86-64-v2.exe)" OFF)
+    option(NEBULA_HOST_BASELINE_SSE2 "Build the x86-64 (SSE2) host the other hosts start on CPUs without x86-64-v2 (<program>-x86-64.exe)" OFF)
+    if(NEBULA_HOST_BASELINE AND NEBULA_HOST_BASELINE_SSE2)
+        message(FATAL_ERROR "NEBULA_HOST_BASELINE and NEBULA_HOST_BASELINE_SSE2 are two different host builds: configure one each")
+    endif()
     set(GALAXY_NATIVE_ISA "AVX2" CACHE STRING "Host CPU target: SSE2, SSE4.2, or AVX2")
     set_property(CACHE GALAXY_NATIVE_ISA PROPERTY STRINGS SSE2 SSE4.2 AVX2)
     string(TOUPPER "${GALAXY_NATIVE_ISA}" GALAXY_NATIVE_ISA)
-    # AUTO: the value a build folder configured before the two builds holds (it chose AVX2 on an AVX2 build machine).
+    # AUTO: the value a build folder configured before the builds holds (it chose AVX2 on an AVX2 build machine).
     if(GALAXY_NATIVE_ISA STREQUAL "AUTO")
         set(GALAXY_NATIVE_ISA "AVX2")
     endif()
     if(NEBULA_HOST_BASELINE)
         set(GALAXY_NATIVE_ISA "SSE4.2")
+    endif()
+    if(NEBULA_HOST_BASELINE_SSE2)
+        set(GALAXY_NATIVE_ISA "SSE2")
     endif()
     if(NOT GALAXY_NATIVE_ISA MATCHES "^(SSE2|SSE4\\.2|AVX2)$")
         message(FATAL_ERROR "GALAXY_NATIVE_ISA must be SSE2, SSE4.2, or AVX2")
@@ -165,12 +173,25 @@ function(nebula_host_delay_loads target)
     endif()
 endfunction()
 
-# The Windows x64 host's two builds (GALAXY_NATIVE_ISA above). The AVX2 program enters at nebula_host_entry, compiled
-# without the AVX2 option and without buffer security checks, which tests the CPU before the C runtime starts and runs
-# <program>-x86-64-v2.exe where the CPU lacks x86-64-v3. The SSE4.2 tree names its program so; it needs no test.
+# The Windows x64 host's three builds (GALAXY_NATIVE_ISA above). The AVX2 program enters at nebula_host_entry,
+# compiled without the AVX2 option and without buffer security checks, which tests the CPU before the C runtime starts
+# and runs <program>-x86-64-v2.exe or <program>-x86-64.exe where the CPU lacks its level. The SSE4.2 program enters at
+# its own copy of the same test (no SSE4.2 code there either) and runs <program>-x86-64.exe on a CPU without
+# x86-64-v2. The x86-64 baseline tree needs no test: it is the lowest level.
 # Every x64 host links the file: its nebula_run_sibling is also the Direct3D 12 host's hand-off to NebulaD11.
 # Every Windows host is a window program: a start from Explorer, a shortcut or the starter opens no console window
 # (host_main.cpp use_console). main stays the program's own entry, past the C runtime's start (mainCRTStartup).
+function(nebula_host_entry_object name level)
+    if(NOT TARGET ${name})
+        add_library(${name} OBJECT native/host/host_entry_win32.cpp)
+        target_include_directories(${name} PRIVATE runtime/include)
+        target_compile_definitions(${name} PRIVATE NEBULA_HOST_ENTRY_LEVEL=${level})
+        get_target_property(entry_options ${name} COMPILE_OPTIONS)
+        list(FILTER entry_options EXCLUDE REGEX "arch:(AVX2|SSE4\\.2)|-mavx2|-msse4\\.2|-mpopcnt")
+        list(APPEND entry_options /GS- ${NEBULA_MSVC_DEBUG_INFO})
+        set_property(TARGET ${name} PROPERTY COMPILE_OPTIONS "${entry_options}")
+    endif()
+endfunction()
 function(nebula_host_cpu_entry target)
     if(MSVC)
         target_link_options(${target} PRIVATE /SUBSYSTEM:WINDOWS)
@@ -182,22 +203,27 @@ function(nebula_host_cpu_entry target)
         endif()
         return()
     endif()
-    if(NOT TARGET nebula_host_entry)
-        add_library(nebula_host_entry OBJECT native/host/host_entry_win32.cpp)
-        target_include_directories(nebula_host_entry PRIVATE runtime/include)
-        get_target_property(entry_options nebula_host_entry COMPILE_OPTIONS)
-        list(FILTER entry_options EXCLUDE REGEX "arch:AVX2|-mavx2")
-        list(APPEND entry_options /GS- ${NEBULA_MSVC_DEBUG_INFO})
-        set_property(TARGET nebula_host_entry PROPERTY COMPILE_OPTIONS "${entry_options}")
-    endif()
-    target_link_libraries(${target} PRIVATE nebula_host_entry)
-    if(NEBULA_HOST_BASELINE)
+    if(NEBULA_HOST_BASELINE_SSE2)
+        set_target_properties(${target} PROPERTIES OUTPUT_NAME "${target}-x86-64")
+        get_target_property(link_options ${target} LINK_OPTIONS)
+        list(TRANSFORM link_options REPLACE "^/PDBALTPATH:.*$" "/PDBALTPATH:${target}-x86-64.pdb")
+        set_property(TARGET ${target} PROPERTY LINK_OPTIONS "${link_options}")
+        target_link_options(${target} PRIVATE /ENTRY:mainCRTStartup)
+    elseif(NEBULA_HOST_BASELINE)
+        nebula_host_entry_object(nebula_host_entry_v2 2)
+        target_link_libraries(${target} PRIVATE nebula_host_entry_v2)
         set_target_properties(${target} PROPERTIES OUTPUT_NAME "${target}-x86-64-v2")
         get_target_property(link_options ${target} LINK_OPTIONS)
         list(TRANSFORM link_options REPLACE "^/PDBALTPATH:.*$" "/PDBALTPATH:${target}-x86-64-v2.pdb")
         set_property(TARGET ${target} PROPERTY LINK_OPTIONS "${link_options}")
-        target_link_options(${target} PRIVATE /ENTRY:mainCRTStartup)
+        target_link_options(${target} PRIVATE /ENTRY:nebula_host_entry)
     elseif(GALAXY_NATIVE_ISA STREQUAL "AVX2")
+        nebula_host_entry_object(nebula_host_entry 3)
+        target_link_libraries(${target} PRIVATE nebula_host_entry)
+        target_link_options(${target} PRIVATE /ENTRY:nebula_host_entry)
+    elseif(GALAXY_NATIVE_ISA STREQUAL "SSE4.2")
+        nebula_host_entry_object(nebula_host_entry_v2 2)
+        target_link_libraries(${target} PRIVATE nebula_host_entry_v2)
         target_link_options(${target} PRIVATE /ENTRY:nebula_host_entry)
     else()
         target_link_options(${target} PRIVATE /ENTRY:mainCRTStartup)

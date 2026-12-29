@@ -48,7 +48,7 @@
       "row_1": "Operating system",
       "cell_1": "Windows 7 SP1 or newer, 64-bit (Direct3D 12 needs Windows 10); Linux on x86-64 with glibc 2.39 or newer (for example Ubuntu 24.04 or Fedora 40); macOS 12 or newer; Android 8 or newer; iOS or iPadOS 16 or newer (Metal, built on a Mac)",
       "row_2": "Processor",
-      "cell_2": "x86-64 with SSE4.2, or ARM64 (processors with AVX2 use a faster build)",
+      "cell_2": "x86-64 with SSE2, or ARM64 (processors with AVX2 use a faster build)",
       "row_3": "Graphics",
       "cell_3": "Direct3D 12, Direct3D 11 or Vulkan on Windows, Vulkan on Linux, Metal on macOS, iPhone and iPad, Vulkan 1.1 on Android.",
       "row_4": "Memory",

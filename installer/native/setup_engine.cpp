@@ -1,6 +1,7 @@
 #include "setup_engine.h"
 #include "ownership.h"
 #include "release_channel.h"
+#include "../../native/host/cpu_level_x86.h"
 
 #include "text.h"
 
@@ -131,9 +132,10 @@ std::optional<wstring> InstallEngine::NewerInstalled(const InstallLayout& layout
 }
 
 const std::vector<wstring>& RunningPrograms() {
-    static const std::vector<wstring> names = {L"Nebula",       L"Nebula-x86-64-v2", L"NebulaVk",       L"NebulaVk-x86-64-v2",
-                                               L"NebulaD11",    L"NebulaD11-x86-64-v2", L"NebulaNative", L"NebulaRuntime",
-                                               L"NebulaLauncher", L"NebulaSettings", L"nebula-import"};
+    static const std::vector<wstring> names = {L"Nebula",          L"Nebula-x86-64",    L"Nebula-x86-64-v2",    L"NebulaVk",
+                                               L"NebulaVk-x86-64", L"NebulaVk-x86-64-v2", L"NebulaD11",      L"NebulaD11-x86-64",
+                                               L"NebulaD11-x86-64-v2", L"NebulaNative", L"NebulaRuntime", L"NebulaLauncher",
+                                               L"NebulaSettings",  L"nebula-import"};
     return names;
 }
 
@@ -247,12 +249,10 @@ long long FreeBytes(const wstring& path) {
     return static_cast<long long>(available.QuadPart);
 }
 
-bool CpuHasSse42() {
-    int registers[4] = {};
-    __cpuid(registers, 0);
-    if (registers[0] < 1) return false;
-    __cpuid(registers, 1);
-    return (registers[2] & (1 << 20)) != 0;
+// The package's minimum: a 64-bit x86-64 CPU with SSE2 (the baseline build's level). Read from CPUID, not from
+// IsProcessorFeaturePresent alone, which knows the SSE2 feature on every Windows Nebula runs on.
+bool CpuHasX86_64Baseline() {
+    return cpu_level_x86() != NebulaCpuLevel::kUnsupported;
 }
 
 // Whether Windows' system folder (the 64-bit one) holds the file.
@@ -281,10 +281,10 @@ long long InstallEngine::RequiredFreeBytes(bool packs) {
 std::vector<wstring> InstallEngine::CheckRequirements(const wstring& installRoot, bool packs) {
     std::vector<wstring> problems;
     if (!IsWindows7SP1OrGreater()) problems.push_back(Of(L"Nebula needs Windows 7 SP1 or later."));
-    // The lowest CPU level the package is built for, x86-64-v2 (SSE4.2): without it the game would stop at its first
-    // such instruction, not here. Read from CPUID (leaf 1, ECX bit 20): IsProcessorFeaturePresent knows
-    // PF_SSE4_2_INSTRUCTIONS_AVAILABLE only from Windows 10 and answers FALSE for it on Windows 7 and 8.1.
-    if (!CpuHasSse42()) problems.push_back(Of(L"Nebula requires a CPU with SSE4.2."));
+    // The lowest CPU level the package is built for, x86-64 (SSE2, long mode): a CPU without the baseline cannot run any
+    // build in the package (a 32-bit-only or pre-SSE2 processor). Read from CPUID (leaf 1 EDX SSE2, leaf 0x80000001 EDX
+    // long mode), not from IsProcessorFeaturePresent alone.
+    if (!CpuHasX86_64Baseline()) problems.push_back(Of(L"Nebula requires a CPU with SSE2."));
     // The programs' C runtime: the Visual C++ runtime's own DLLs are installed beside them; the Universal C Runtime is
     // Windows' own from Windows 10, and on Windows 7 and 8.1 an update (KB2999226) that Windows Update or any Visual
     // C++ 2015 or later runtime installs. Without it the game would not start, with Windows' message naming a DLL.
@@ -625,20 +625,21 @@ namespace {
 
 // What a version folder holds (each from the package).
 const wchar_t* const kNativeFiles[] = {
-    L"Nebula.exe", L"Nebula-x86-64-v2.exe", L"NebulaVk.exe", L"NebulaVk-x86-64-v2.exe", L"NebulaD11.exe",
-    L"NebulaD11-x86-64-v2.exe",
+    L"Nebula.exe", L"Nebula-x86-64.exe", L"Nebula-x86-64-v2.exe",
+    L"NebulaVk.exe", L"NebulaVk-x86-64.exe", L"NebulaVk-x86-64-v2.exe",
+    L"NebulaD11.exe", L"NebulaD11-x86-64.exe", L"NebulaD11-x86-64-v2.exe",
 #if !defined(NEBULA_NO_MODS)
     // The game module that carries the mod rows: a package with no mod support (build-native-setup.ps1 -NoMods) has none.
-    L"smg_game.dll", L"x86-64-v2\\smg_game.dll",
+    L"smg_game.dll", L"x86-64\\smg_game.dll", L"x86-64-v2\\smg_game.dll",
 #endif
-    L"smg_game_plain.dll", L"x86-64-v2\\smg_game_plain.dll", L"nebula_import.dll", L"nebula-import.exe", L"dxc\\dxc.exe",
+    L"smg_game_plain.dll", L"x86-64\\smg_game_plain.dll", L"x86-64-v2\\smg_game_plain.dll", L"nebula_import.dll", L"nebula-import.exe", L"dxc\\dxc.exe",
     L"dxc\\dxcompiler.dll", L"dxc\\dxil.dll", L"dxc\\LICENSE-MS.txt", L"dxc\\LICENCE-MIT.txt", L"dxc\\LICENSE-LLVM.txt",
     L"glslang\\glslang.exe", L"glslang\\LICENSE.txt", L"D3D12\\D3D12Core.dll", L"D3D12\\LICENSE.txt", L"LICENSE",
     L"THIRD-PARTY-NOTICES.md", L"README.md"};
 
-// The lowest CPU level the package's programs and game modules are built for (Nebula.exe starts the x86-64-v2 program
-// where the CPU lacks AVX2).
-const wchar_t* const kNativeIsa = L"x86-64-v2";
+// The lowest CPU level the package's programs and game modules are built for (the baseline x86-64 build; the higher
+// programs start it where the CPU lacks their level).
+const wchar_t* const kNativeIsa = L"x86-64";
 
 void Swap(const wstring& fresh, const wstring& destination, const wstring& aside, const std::function<void(const wstring&)>& log) {
     // What is there is renamed aside first, never copied (a copy would then delete it file by file, and stop half way

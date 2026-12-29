@@ -83,8 +83,8 @@ audio, loading, UI, particles, input and saves) with native ones while keeping t
 - Super Mario Galaxy (revision 0) as a disc image (ISO, RVZ, WIA, WBFS, CISO, GCZ) or extracted folder: North America
   (RMGE01), Europe (RMGP01) or Japan (RMGJ01). Korea (RMGK01, revision 0 or 1) is experimental: not yet tested on a real
   disc.
-- Windows 7 SP1 or later, 64-bit (Direct3D 12 needs Windows 10); a CPU with SSE4.2; 4 GB of RAM; a GPU with Direct3D 12 or
-  Direct3D 11
+- Windows 7 SP1 or later, 64-bit (Direct3D 12 needs Windows 10); a 64-bit x86-64 CPU with SSE2 (AVX2 CPUs use a faster
+  build); 4 GB of RAM; a GPU with Direct3D 12 or Direct3D 11
 - Linux on x86-64 with glibc 2.39 or later (for example Ubuntu 24.04 or Fedora 40) and a Vulkan 1.1 driver
 - macOS 12 or later, on Apple silicon or Intel
 - Android 8 or later, 64-bit ARM, with Vulkan 1.1. Tested on Qualcomm Adreno graphics; Arm Mali graphics (for example
@@ -181,8 +181,11 @@ cmake --build build\host --target Nebula NebulaVk NebulaD11
 
 This builds one program for each renderer: `Nebula.exe` (Direct3D 12), `NebulaVk.exe` (Vulkan) and `NebulaD11.exe`
 (Direct3D 11). `Nebula.exe` starts the other two when **Renderer** in **Settings** or `--renderer` asks for them. The
-programs are built for AVX2. For CPUs without AVX2, configure a second folder with `-DNEBULA_HOST_BASELINE=ON`. It
-builds `Nebula-x86-64-v2.exe`, `NebulaVk-x86-64-v2.exe` and `NebulaD11-x86-64-v2.exe`, which go beside the others.
+programs are built for AVX2. For CPUs with x86-64-v2 (SSE4.2) but no AVX2, configure a second folder with
+`-DNEBULA_HOST_BASELINE=ON`. It builds `Nebula-x86-64-v2.exe`, `NebulaVk-x86-64-v2.exe` and
+`NebulaD11-x86-64-v2.exe`, which go beside the others. For CPUs with only the x86-64 baseline (SSE2), configure a third
+folder with `-DNEBULA_HOST_BASELINE_SSE2=ON`. It builds `Nebula-x86-64.exe`, `NebulaVk-x86-64.exe` and
+`NebulaD11-x86-64.exe`, which also go beside the others.
 
 ### Build the game module
 
@@ -190,8 +193,9 @@ builds `Nebula-x86-64-v2.exe`, `NebulaVk-x86-64-v2.exe` and `NebulaD11-x86-64-v2
 .\native\build.ps1 -Petari native\petari -Build build\game
 ```
 
-This builds `build\game\smg_game.dll` and `build\game\x86-64-v2\smg_game.dll` (CPUs without AVX2). Add `-Pgo` for a
-release build with ThinLTO and the profile in `native/pgo`.
+This builds `build\game\smg_game.dll`, `build\game\x86-64-v2\smg_game.dll` (CPUs without AVX2) and
+`build\game\x86-64\smg_game.dll` (CPUs with only the x86-64 baseline, SSE2). Add `-Pgo` for a release build with ThinLTO
+and the profile in `native/pgo`.
 
 ### Build on Linux
 

@@ -248,15 +248,21 @@ jobs:
       fail-fast: false
       # A runner for each program: one after the other, their three links took 21 minutes (12-28).
       matrix:
-        level: [avx2, x86-64-v2]
+        level: [avx2, x86-64, x86-64-v2]
         program: [Nebula, NebulaVk, NebulaD11]
         include:
-          # The cache of the check workflow's Windows job, which builds these programs; the other level's are the dry run's own.
+          # The cache of the check workflow's Windows job, which builds these programs; the other levels' are the dry run's own.
           - level: avx2
             baseline: 'OFF'
+            sse2: 'OFF'
             cache: windows
+          - level: x86-64
+            baseline: 'OFF'
+            sse2: 'ON'
+            cache: windows-x86-64
           - level: x86-64-v2
             baseline: 'ON'
+            sse2: 'OFF'
             cache: windows-v2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
@@ -310,7 +316,7 @@ jobs:
               NebulaD11 = @('-DNEBULA_VULKAN=OFF', '-DNEBULA_D3D11=ON', '-DNEBULA_FSR3=OFF', '-DNEBULA_REQUIRE_FSR3=OFF')
             }['${{ matrix.program }}']
             cmake -S . -B $build -G Ninja -DCMAKE_BUILD_TYPE=Release @renderer `
-              "-DGALAXY_DXC=$env:GALAXY_DXC" "-DGALAXY_FXC=$env:GALAXY_FXC" "-DNEBULA_HOST_BASELINE=${{ matrix.baseline }}"
+              "-DGALAXY_DXC=$env:GALAXY_DXC" "-DGALAXY_FXC=$env:GALAXY_FXC" "-DNEBULA_HOST_BASELINE=${{ matrix.baseline }}" "-DNEBULA_HOST_BASELINE_SSE2=${{ matrix.sse2 }}"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             python -X utf8 -I tools/windows_shader_compilers.py use $build
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -388,9 +394,10 @@ jobs:
           $log = Join-Path $env:RUNNER_TEMP 'game-build.log'
           # No mod support (NEBULA_MODS=OFF): the plain module only, no rows, no self-description.
           $v2 = $env:LEVEL -eq 'x86-64-v2'
-          $one = if ($v2) { @{ OnlyBaseline = $true } } else { @{ NoBaseline = $true } }
+          $sse2 = $env:LEVEL -eq 'x86-64'
+          $one = if ($sse2) { @{ OnlySse2 = $true } } elseif ($v2) { @{ OnlyBaseline = $true } } else { @{ NoBaseline = $true } }
           $targets = 'smg_game smg_game_plain'
-          if (-not $v2) { $targets += ' luma_self_description luma_services_file' }
+          if (-not ($v2 -or $sse2)) { $targets += ' luma_self_description luma_services_file' }
           if ($env:NEBULA_MODS -eq 'OFF') { $targets = 'smg_game_plain' }
           if ($env:SCCACHE_DIR) { sccache --start-server | Out-Null }
           try {
@@ -409,10 +416,11 @@ jobs:
           }
           $out = Join-Path $env:RUNNER_TEMP 'out'
           $names = Join-Path $out 'names'
-          if ($v2) {
-            New-Item -ItemType Directory -Force (Join-Path $out 'bin\x86-64-v2') | Out-Null
-            Copy-Item (Join-Path $build 'x86-64-v2\smg_game_plain.dll') (Join-Path $out 'bin\x86-64-v2')
-            if ($env:NEBULA_MODS -ne 'OFF') { Copy-Item (Join-Path $build 'x86-64-v2\smg_game.dll') (Join-Path $out 'bin\x86-64-v2') }
+          if ($v2 -or $sse2) {
+            $folder = if ($sse2) { 'x86-64' } else { 'x86-64-v2' }
+            New-Item -ItemType Directory -Force (Join-Path $out "bin\$folder") | Out-Null
+            Copy-Item (Join-Path $build "$folder\smg_game_plain.dll") (Join-Path $out "bin\$folder")
+            if ($env:NEBULA_MODS -ne 'OFF') { Copy-Item (Join-Path $build "$folder\smg_game.dll") (Join-Path $out "bin\$folder") }
             exit 0
           }
           New-Item -ItemType Directory -Force (Join-Path $out 'bin'), (Join-Path $names 'luma_types') | Out-Null
@@ -537,6 +545,21 @@ jobs:
         level: [x86-64-v2]
     steps: *windows-game-steps
 
+  windows-game-sse2:
+    name: Windows game module (${{ matrix.level }})
+    needs: release
+    runs-on: windows-2022
+    timeout-minutes: 300
+    env:
+      NEBULA_REQUIRE_NASM: 'ON'
+      NEBULA_MODS: ${{ needs.release.outputs.mods }}
+      NEBULA_VERSION_SUFFIX: ${{ needs.release.outputs.suffix }}
+    strategy:
+      fail-fast: false
+      matrix:
+        level: [x86-64]
+    steps: *windows-game-steps
+
   # The game importer the Setup packs (Rust): beside the programs' build, not after it.
   windows-importer:
     name: Windows importer
@@ -587,7 +610,7 @@ jobs:
 
   windows-setup:
     name: Windows Setup
-    needs: [release, windows-hosts, windows-game, windows-game-v2, windows-importer]
+    needs: [release, windows-hosts, windows-game, windows-game-v2, windows-game-sse2, windows-importer]
     runs-on: windows-2022
     timeout-minutes: 60
     env:
@@ -607,6 +630,11 @@ jobs:
           pattern: windows-hosts-x86-64-v2-*
           merge-multiple: true
           path: ${{ runner.temp }}/v2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
+        with:
+          pattern: windows-hosts-x86-64-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/sse2
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
         with:
           pattern: windows-game-*
@@ -634,9 +662,10 @@ jobs:
           }
           $bin = Join-Path $temp 'bin'
           New-Item -ItemType Directory -Force $bin | Out-Null
-          # The AVX2 programs with D3D12\ and glslang\, the x86-64-v2 programs beside them, the game modules.
+          # The AVX2 programs with D3D12\ and glslang\, the x86-64 and x86-64-v2 programs beside them, the game modules.
           Copy-Item -Recurse -Path (Join-Path $temp 'avx2\*') -Destination $bin
           Copy-Item (Join-Path $temp 'v2\*-x86-64-v2.exe') $bin
+          Copy-Item (Join-Path $temp 'sse2\*-x86-64.exe') $bin
           Copy-Item -Recurse -Path (Join-Path $temp 'game\bin\*') -Destination $bin -Force
           if ($noMods) {
             # No mod support: no self-description, no LumaKit, no game module with the mod rows (the script reads NEBULA_MODS).
@@ -650,12 +679,12 @@ jobs:
               -Dxc (Join-Path $temp 'dxc') -ShippedMods $shipped -OutputDirectory (Join-Path $temp 'dist') -SigningKey ''
           }
       # The programs the Setup packed, from the folder it packed them from (the Setup is built: the Vulkan loader the
-      # check puts there is not in it), AVX2 and x86-64-v2, on all three renderers.
+      # check puts there is not in it), AVX2, x86-64 and x86-64-v2, on all three renderers.
       - name: Start check (the packed programs)
         uses: ./.github/actions/start-check-windows
         with:
           folder: ${{ runner.temp }}\bin
-          programs: Nebula NebulaVk NebulaD11 Nebula-x86-64-v2 NebulaVk-x86-64-v2 NebulaD11-x86-64-v2
+          programs: Nebula NebulaVk NebulaD11 Nebula-x86-64 NebulaVk-x86-64 NebulaD11-x86-64 Nebula-x86-64-v2 NebulaVk-x86-64-v2 NebulaD11-x86-64-v2
       # The finished Setup as a player runs it (D-11): the install around a kept packed game, the installed programs' start
       # checks, an update from an older install (interrupted, completed, rolled back, refused while Nebula runs) and the
       # uninstall, with a stand-in packed game (no disc on a runner). The Vulkan loader and driver are the start check's, above.
@@ -672,7 +701,7 @@ jobs:
           exit $LASTEXITCODE
       - name: FSR 3 (the programs the Setup packed hold it)
         shell: bash
-        run: python -X utf8 -I tools/check_fsr3_package.py "$RUNNER_TEMP/bin/Nebula.exe" "$RUNNER_TEMP/bin/NebulaVk.exe" "$RUNNER_TEMP/bin/Nebula-x86-64-v2.exe" "$RUNNER_TEMP/bin/NebulaVk-x86-64-v2.exe"
+        run: python -X utf8 -I tools/check_fsr3_package.py "$RUNNER_TEMP/bin/Nebula.exe" "$RUNNER_TEMP/bin/NebulaVk.exe" "$RUNNER_TEMP/bin/Nebula-x86-64.exe" "$RUNNER_TEMP/bin/NebulaVk-x86-64.exe" "$RUNNER_TEMP/bin/Nebula-x86-64-v2.exe" "$RUNNER_TEMP/bin/NebulaVk-x86-64-v2.exe"
       - name: The mod kit (a pre-release has none, a release has it)
         shell: bash
         run: |
