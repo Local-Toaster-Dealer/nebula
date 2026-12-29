@@ -9,6 +9,7 @@
 #include "../../runtime/src/test_file_server.h"
 
 #include "build_info.h"
+#include "../../native/host/cpu_level_x86.h"
 #include "ownership.h"
 #include "setup_engine.h"
 #include "ui_fit.h"
@@ -221,7 +222,34 @@ void OwnedNames(const World& w) {
     expect(Get(outside / "dxc.exe") == "mine" && Get(w.base / "above.txt") == "mine", "what is outside the install is untouched");
     for (const wchar_t* bad : {L"", L"..", L"a\\..\\b", L"C:\\a", L"\\a", L"a\\\\b", L"a:stream", L"a.", L"a \\b", L"a/b", L"."})
         expect(!owned::SafeRelative(bad), "refused as a name: " + Narrow(bad));
-    expect(owned::SafeRelative(L"x86-64-v2\\smg_game.dll") && owned::SafeRelative(L".game.pak.importing"), "Setup's own names are taken");
+    expect(owned::SafeRelative(L"x86-64\\smg_game.dll") && owned::SafeRelative(L"x86-64-v2\\smg_game.dll") &&
+               owned::SafeRelative(L".game.pak.importing"),
+           "Setup's own names are taken");
+}
+
+// Setup's minimum CPU requirement (native/host/cpu_level_x86.h): the same nebula_choose_tier() every program uses; a
+// CPU without SSE2 or long mode is refused (kUnsupported), not treated as baseline. AVX2 or SSE4.2 is not required.
+void CpuRequirement() {
+    at = "Setup's CPU requirement";
+    NebulaCpuidLeaves baseline{};
+    baseline.max_leaf = 1u;
+    baseline.leaf1_edx = 1u << 25;  // SSE2
+    baseline.max_extended_leaf = 0x80000001u;
+    baseline.extended1_edx = 1u << 29;  // long mode
+    expect(nebula_cpu_level_from_cpuid(baseline) != NebulaCpuLevel::kUnsupported, "an SSE2 x86-64 CPU with no SSE4.2 meets the requirement");
+    expect(nebula_cpu_level_from_cpuid(baseline) == NebulaCpuLevel::kBaseline, "and is at the baseline tier");
+    NebulaCpuidLeaves noSse2 = baseline;
+    noSse2.leaf1_edx = 0u;
+    expect(nebula_cpu_level_from_cpuid(noSse2) == NebulaCpuLevel::kUnsupported, "a CPU without SSE2 is refused");
+    NebulaCpuidLeaves noLongMode = baseline;
+    noLongMode.extended1_edx = 0u;
+    expect(nebula_cpu_level_from_cpuid(noLongMode) == NebulaCpuLevel::kUnsupported, "a 32-bit-only CPU is refused");
+    NebulaCpuidLeaves noLeaf1 = baseline;
+    noLeaf1.max_leaf = 0u;
+    expect(nebula_cpu_level_from_cpuid(noLeaf1) == NebulaCpuLevel::kUnsupported, "a CPU without leaf 1 is refused");
+    NebulaCpuidLeaves noExtended = baseline;
+    noExtended.max_extended_leaf = 0x80000000u;
+    expect(nebula_cpu_level_from_cpuid(noExtended) == NebulaCpuLevel::kUnsupported, "a CPU without the extended leaf is refused");
 }
 
 void Restores(const World& w) {
@@ -546,6 +574,7 @@ int wmain(int count, wchar_t** arguments) {
     expect(updater::PlainNotes(L"Top\n<!-- nebula-summary -->\r\n* One\r\n\r\nLast\n<!-- /nebula-summary -->\nRest", 1200) == L"- One\r\n\r\nLast",
            "a release's summary block is all that is shown of its page");
     expect(updater::PlainNotes(L"Top\n<!-- nebula-summary -->\nRest", 1200) == L"Top\r\n\r\nRest", "a page without a whole block is shown, but for its comments");
+    CpuRequirement();
     World w;
     w.base = fs::temp_directory_path() / ("nebula-setup-engine-" + std::to_string(GetCurrentProcessId()));
     w.other = arguments[2];
