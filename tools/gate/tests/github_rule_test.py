@@ -58,7 +58,7 @@ REAL_RUN_NAMES = [
     "Source check", "Mac (arm64, game)", "Mac (arm64, host)", "Mac (x86_64, game)", "Mac (x86_64, host)", "The tracer's shaders for the Mac build", "The tracer's shaders for the Linux build",
     "Windows unit tests (1 of 3)", "Windows unit tests (2 of 3)", "Windows unit tests (3 of 3)",
     # From 2026-12-28: the Linux build's parts, and each Mac half's game modules and program.
-    "Linux (host)", "Linux (game)", "Linux (game-v2)", "Windows game modules (avx2)", "Windows game modules (x86-64-v2)",
+    "Linux (host)", "Linux (game)", "Linux (game-v2)", "Windows game modules (avx2)", "Windows game modules (x86-64)", "Windows game modules (x86-64-v2)",
     "The tracer's shaders for Direct3D 12",
 ]
 
