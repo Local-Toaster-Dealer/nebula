@@ -13,16 +13,18 @@ program) and the Setup rows of localization\NebulaText.tsv (the NEBULATEXT resou
 A first install packs the game from the player's disc image with nebula-import. An update keeps the packed game, the
 saves and the settings and installs this version (installer\native\setup_engine.cpp).
 
-  -Bin    the three renderers' programs for each CPU level, from a host build with NEBULA_VULKAN and NEBULA_D3D11
-          and one more with NEBULA_HOST_BASELINE: Nebula.exe (Direct3D 12), NebulaVk.exe (Vulkan), NebulaD11.exe
-          (Direct3D 11), and Nebula-x86-64-v2.exe, NebulaVk-x86-64-v2.exe, NebulaD11-x86-64-v2.exe; smg_game.dll,
-          smg_game_plain.dll, x86-64-v2\smg_game.dll and x86-64-v2\smg_game_plain.dll (native\build.ps1 with both
-          targets); D3D12\ (the Agility SDK's runtime the build put beside it); and glslang\glslang.exe and
+  -Bin    the three renderers' programs for each CPU level, from a host build with NEBULA_VULKAN and NEBULA_D3D11,
+          one more with NEBULA_HOST_BASELINE and one more with NEBULA_HOST_BASELINE_SSE2: Nebula.exe (Direct3D 12),
+          NebulaVk.exe (Vulkan), NebulaD11.exe (Direct3D 11); Nebula-x86-64-v2.exe,
+          NebulaVk-x86-64-v2.exe, NebulaD11-x86-64-v2.exe; Nebula-x86-64.exe, NebulaVk-x86-64.exe,
+          NebulaD11-x86-64.exe; smg_game.dll, smg_game_plain.dll, x86-64-v2\smg_game.dll,
+          x86-64-v2\smg_game_plain.dll, x86-64\smg_game.dll and x86-64\smg_game_plain.dll (native\build.ps1 with all
+          three levels); D3D12\ (the Agility SDK's runtime the build put beside it); and glslang\glslang.exe and
           glslang\LICENSE.txt (the build's nebula_glslang target), installed as glslang\ beside dxc\ for LumaLink's
           shader check
   -NoMods  a Setup with no mod support (CMake NEBULA_MODS=OFF; also set by the environment variable NEBULA_MODS=OFF): -Names and
-          -ShippedMods are not needed and nothing of them is packed (no luma\ folder, no LumaKit, no smg_game.dll
-          or x86-64-v2\smg_game.dll: the game module that carries the mod rows), and Setup registers no .luma file type and no
+          -ShippedMods are not needed and nothing of them is packed (no luma\ folder, no LumaKit, no smg_game.dll,
+          x86-64-v2\smg_game.dll or x86-64\smg_game.dll: the game module that carries the mod rows), and Setup registers no .luma file type and no
           nebula: link
   -Names  the game build folder of those binaries (the folder LumaLink's --names takes): its function rows (luma\),
           luma_types\luma_types.json, luma_functions.json, luma_numbers.json and the placement facts
@@ -201,8 +203,8 @@ try {
         if (-not (Test-Path -LiteralPath (Join-Path $Dxc $name))) { throw "The compiler folder has no $name" }
     }
     # The game module that carries the mod rows is not in a package with no mod support.
-    $gameModules = if ($NoMods) { @('smg_game_plain.dll', 'x86-64-v2\smg_game_plain.dll') } else { @('smg_game.dll', 'smg_game_plain.dll', 'x86-64-v2\smg_game.dll', 'x86-64-v2\smg_game_plain.dll') }
-    $programs = @('Nebula.exe', 'Nebula-x86-64-v2.exe', 'NebulaVk.exe', 'NebulaVk-x86-64-v2.exe', 'NebulaD11.exe', 'NebulaD11-x86-64-v2.exe') + $gameModules + @('D3D12\D3D12Core.dll', 'D3D12\LICENSE.txt', 'glslang\glslang.exe', 'glslang\LICENSE.txt')
+    $gameModules = if ($NoMods) { @('smg_game_plain.dll', 'x86-64-v2\smg_game_plain.dll', 'x86-64\smg_game_plain.dll') } else { @('smg_game.dll', 'smg_game_plain.dll', 'x86-64-v2\smg_game.dll', 'x86-64-v2\smg_game_plain.dll', 'x86-64\smg_game.dll', 'x86-64\smg_game_plain.dll') }
+    $programs = @('Nebula.exe', 'Nebula-x86-64.exe', 'Nebula-x86-64-v2.exe', 'NebulaVk.exe', 'NebulaVk-x86-64.exe', 'NebulaVk-x86-64-v2.exe', 'NebulaD11.exe', 'NebulaD11-x86-64.exe', 'NebulaD11-x86-64-v2.exe') + $gameModules + @('D3D12\D3D12Core.dll', 'D3D12\LICENSE.txt', 'glslang\glslang.exe', 'glslang\LICENSE.txt')
     foreach ($name in $programs) {
         if (-not (Test-Path -LiteralPath (Join-Path $Bin $name))) { throw "The bin folder has no $name" }
     }
