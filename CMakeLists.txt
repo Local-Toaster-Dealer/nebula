@@ -201,6 +201,11 @@ function(nebula_host_cpu_entry target)
         return()
     endif()
     if(NEBULA_HOST_BASELINE_SSE2)
+        # The baseline program links the entry file too, though it enters at mainCRTStartup: that file holds
+        # nebula_run_sibling_adding, which the Direct3D 12 host calls to hand its start to NebulaD11-x86-64.exe. Without it
+        # the link stops on LNK2001 (Release #1, 12-29). Its level-1 entry test passes straight on to mainCRTStartup.
+        nebula_host_entry_object(nebula_host_entry_baseline 1)
+        target_link_libraries(${target} PRIVATE nebula_host_entry_baseline)
         set_target_properties(${target} PROPERTIES OUTPUT_NAME "${target}-x86-64")
         get_target_property(link_options ${target} LINK_OPTIONS)
         list(TRANSFORM link_options REPLACE "^/PDBALTPATH:.*$" "/PDBALTPATH:${target}-x86-64.pdb")
