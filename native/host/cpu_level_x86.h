@@ -177,16 +177,8 @@ static inline NebulaCpuLevel cpu_level_x86() {
     return nebula_cpu_level_from_cpuid(nebula_cpuid_leaves());
 }
 
-// Convenience predicates, all from the same cpu_level_x86().
+// Convenience predicate, from the same cpu_level_x86().
 static inline bool cpu_runs_x86_64_v3() {
     return cpu_level_x86() == NebulaCpuLevel::kV3;
-}
-
-static inline bool cpu_runs_x86_64_v2() {
-    return cpu_level_x86() == NebulaCpuLevel::kV2;
-}
-
-static inline bool cpu_runs_x86_64_baseline() {
-    return cpu_level_x86() != NebulaCpuLevel::kUnsupported;
 }
 #endif
