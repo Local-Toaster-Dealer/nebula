@@ -77,9 +77,16 @@ constexpr std::string_view kReplayedSignature =
 constexpr std::string_view kAsset = "Nebula-Beta-Test.pkg";
 constexpr std::string_view kRelease = "Nebula-Test.pkg";
 
-std::string listing(const std::string& version, const std::string& notes, const std::string& asset = std::string(kAsset)) {
-    const std::string base = "https://example.org/" + version + "/";
-    return "[{\"tag_name\": \"v" + version + "\", \"draft\": false, \"prerelease\": true, \"body\": \"" + notes +
+// The fork's marker is in every compatible release's notes; plain_notes drops the comment, so the notes tests see only
+// `notes`. The asset URLs are the fork's release downloads.
+constexpr std::string_view kMarker = "<!-- nebula-x86-64-baseline: sse2 -->";
+const std::string kForkBase = "https://github.com/Local-Toaster-Dealer/nebula/releases/download/";
+
+std::string listing(const std::string& version, const std::string& notes, const std::string& asset = std::string(kAsset),
+                    bool marker = true) {
+    const std::string base = kForkBase + "v" + version + "/";
+    return "[{\"tag_name\": \"v" + version + "\", \"draft\": false, \"prerelease\": true, \"body\": \"" +
+           std::string(marker ? kMarker : "") + notes +
            "\", \"assets\": [{\"name\": \"" + asset + "\", \"size\": " + std::to_string(kPackage.size()) +
            ", \"browser_download_url\": \"" + base + "pkg\"}, {\"name\": \"" + asset + ".manifest\", \"browser_download_url\": \"" +
            base + "manifest\"}, {\"name\": \"" + asset + ".manifest.sig\", \"browser_download_url\": \"" + base + "sig\"}]}]";
@@ -96,6 +103,7 @@ public:
     std::condition_variable released;
     bool offline = false;
     int requests = 0;
+    std::string listing_url;
     std::string manifest, signature, package;
 
     int get(const std::string& url, std::string& body, std::size_t max_bytes, int) override {
@@ -106,6 +114,7 @@ public:
             if (offline) return -1;
             if (url.find("api.github.com") != std::string::npos) {
                 ++requests;
+                listing_url = url;
                 answer = releases;
                 listing_request = true;
             } else if (url.ends_with("/manifest")) {
@@ -266,8 +275,26 @@ int main(int argc, char** argv) {
     check(!select_newer("[1, \"text\", null, {\"tag_name\": 5, \"assets\": [7, null]}]", "2.0.8-beta.1", kRelease, kAsset, is_list) && is_list,
           "items that are not releases are passed over");
     std::string plain = listing("9.9.9-beta.1", "x");
-    for (std::size_t at; (at = plain.find("https://example.org")) != std::string::npos;) plain.replace(at, 5, "http");
+    for (std::size_t at; (at = plain.find("https://github.com/Local-Toaster-Dealer")) != std::string::npos;)
+        plain.replace(at, 8, "http://");
     check(!select_newer(plain, "2.0.8-beta.1", kRelease, kAsset, is_list), "a release not served over HTTPS is not offered");
+    // The fork's SSE2 baseline marker: a newer release without it is not offered, and the check is told why.
+    bool blocked = false;
+    check(!select_newer(listing("9.9.9-beta.1", "x", std::string(kAsset), false), "2.0.8-beta.1", kRelease, kAsset, is_list, &blocked) &&
+              is_list && blocked,
+          "a release without the x86-64 SSE2 baseline marker is not offered and is reported as incompatible");
+    blocked = false;
+    check(!select_newer("[]", "2.0.8-beta.1", kRelease, kAsset, is_list, &blocked) && is_list && blocked,
+          "a fork with no releases at all offers nothing and is reported, not called up to date");
+    blocked = false;
+    std::string upstream = listing("9.9.9-beta.1", "x");
+    for (std::size_t at; (at = upstream.find(kForkBase)) != std::string::npos;)
+        upstream.replace(at, kForkBase.size(), "https://github.com/keepvaibin/nebula/releases/download/");
+    check(!select_newer(upstream, "2.0.8-beta.1", kRelease, kAsset, is_list, &blocked) && is_list && blocked,
+          "a release whose assets are upstream downloads is never offered");
+    blocked = false;
+    check(select_newer(listing("9.9.9-beta.1", "x"), "2.0.8-beta.1", kRelease, kAsset, is_list, &blocked) && !blocked,
+          "a marked release with the fork's own asset URLs is offered, nothing blocked");
     check(plain_notes(std::string(3000, 'a'), 1500).size() <= 1500u + 4u, "notes are cut at their limit");
 
     // The notes in the game's notice. With a summary block: that block alone, whole, to its last line.
@@ -373,6 +400,8 @@ int main(int argc, char** argv) {
     check(offer_now && offer_now->notes == "fresh", "a fresh answer inside the budget is offered at this start");
     finish();
     check(g_transport.requests == 1, "one start, one request");
+    check(g_transport.listing_url == "https://api.github.com/repos/Local-Toaster-Dealer/nebula/releases?per_page=30",
+          "the update check asks the fork's release listing only: " + g_transport.listing_url);
     detail::reset_for_tests();
     galaxy::update::begin(installed);
     start = Clock::now();
@@ -438,6 +467,22 @@ int main(int argc, char** argv) {
     write_cache(data, "{\"checkedUtc\": \"2099-01-01T00:00:00Z\", \"update_check\": false}");
     galaxy::update::begin(installed);
     check(!poll() && g_transport.requests == before_future + 1, "the check turned off offers nothing and asks nothing");
+
+    // A kept answer that names upstream assets (an older build's update-check.json) is not offered, and nothing of it is
+    // downloaded: only the fork's release downloads are kept.
+    detail::reset_for_tests();
+    write_cache(data,
+                "{\"checkedUtc\": \"2099-01-01T00:00:00Z\", \"version\": \"9.9.9-beta.1\", \"tag\": \"v9.9.9-beta.1\", \"notes\": \"x\", "
+                "\"setupUrl\": \"https://github.com/keepvaibin/nebula/releases/download/v9.9.9-beta.1/pkg\", "
+                "\"manifestUrl\": \"https://github.com/keepvaibin/nebula/releases/download/v9.9.9-beta.1/manifest\", "
+                "\"signatureUrl\": \"https://github.com/keepvaibin/nebula/releases/download/v9.9.9-beta.1/sig\", "
+                "\"setupSize\": 27, \"prerelease\": true}");
+    g_transport.offline = true;
+    galaxy::update::begin(installed);
+    check(!poll() && !galaxy::update::found(), "a kept answer with upstream asset URLs is never offered");
+    finish();
+    g_transport.offline = false;
+    detail::reset_for_tests();
 
     // Held by another program at the start: not read as the defaults (check on, nothing skipped), and so not written over by
     // them once the other program has let go.
@@ -562,10 +607,19 @@ int main(int argc, char** argv) {
     const auto now_offer = poll();
     check(g_transport.requests == before_now + 1 && check_state() == CheckState::Available && now_offer && now_offer->notes == "now",
           "its answer is offered");
-    g_transport.releases = "[]";
+    g_transport.releases = listing("2.0.8-beta.1", "same");
     check(check_now(installed), "CHECK NOW again once the first has ended");
     finish();
     check(check_state() == CheckState::UpToDate && !poll(), "nothing newer: up to date");
+    g_transport.releases = "[]";
+    check(check_now(installed), "CHECK NOW with no releases on the fork");
+    finish();
+    check(check_state() == CheckState::Failed && !poll(), "the fork has no release at all: reported as a failed check, not up to date");
+    g_transport.releases = listing("9.9.9-beta.1", "x", std::string(kAsset), false);
+    check(check_now(installed), "CHECK NOW with only an unmarked newer release on the fork");
+    finish();
+    check(check_state() == CheckState::Failed && !poll(),
+          "a newer release without the x86-64 SSE2 marker is reported and not offered");
     g_transport.offline = true;
     check(check_now(installed), "CHECK NOW offline");
     finish();

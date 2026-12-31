@@ -2,6 +2,7 @@
 #include "ownership.h"
 #include "release_channel.h"
 #include "../../native/host/cpu_level_x86.h"
+#include "../../runtime/include/galaxy/update_source.h"
 
 #include "text.h"
 
@@ -1519,7 +1520,12 @@ namespace {
 constexpr long long kMaxSignatureBytes = 64 * 1024;
 constexpr long long kMaxSetupBytes = 2LL << 30;  // a release without a size in the listing: no Nebula Setup is larger
 
-bool IsHttps(const std::optional<wstring>& url) { return url && StartsWith(*url, L"https://", true); }
+// Where updates come from: the fork's releases only (galaxy/update_source.h). No upstream address is used.
+const wstring kForkDownloadPrefix = Widen(std::string(galaxy::update_source::kReleaseDownloadPrefix));
+const wstring kBaselineMarker = Widen(std::string(galaxy::update_source::kX86_64BaselineMarker));
+bool IsForkDownload(const std::optional<wstring>& url) {
+    return url && StartsWith(*url, kForkDownloadPrefix, true) && url->size() > kForkDownloadPrefix.size();
+}
 
 // The release version a Setup carries in its version resource (inside the signed bytes).
 std::optional<wstring> SetupVersion(const wstring& file) {
@@ -1533,8 +1539,11 @@ std::optional<wstring> SetupVersion(const wstring& file) {
     return wstring(value);
 }
 
-// The channels: release_channel.h.
-std::optional<ReleaseInfo> SelectNewer(const wstring& json, const wstring& installedVersion) {
+// The channels: release_channel.h. Only a release whose Setup and signature are release downloads of the fork and whose
+// notes carry the x86-64 baseline marker is compatible with this PC's CPU (no SSE4.2); `anyCompatible` says whether the
+// listing holds one at all, newer or not.
+std::optional<ReleaseInfo> SelectNewer(const wstring& json, const wstring& installedVersion, bool& anyCompatible) {
+    anyCompatible = false;
     const bool beta = IsBetaVersion(installedVersion);
     std::optional<ReleaseInfo> best;
     Json releases = ParseJson(json);
@@ -1543,8 +1552,7 @@ std::optional<ReleaseInfo> SelectNewer(const wstring& json, const wstring& insta
         if (JBool(&release, L"draft")) continue;
         wstring tag = JStr(&release, L"tag_name").value_or(L"");
         wstring version = StartsWith(tag, L"v") ? tag.substr(1) : tag;
-        if (!TakesRelease(beta, IsBetaVersion(version))) continue;
-        if (CompareVersions(version, best ? best->Version : installedVersion) <= 0) continue;
+        if (version.empty() || !TakesRelease(beta, IsBetaVersion(version))) continue;
         const wstring setupName = SetupAssetName(IsBetaVersion(version));
         std::optional<wstring> setup, signature;
         long long size = 0;
@@ -1558,11 +1566,15 @@ std::optional<ReleaseInfo> SelectNewer(const wstring& json, const wstring& insta
                 if (name == setupName + L".sig") signature = JStr(&asset, L"browser_download_url");
             }
         }
-        if (!IsHttps(setup) || !IsHttps(signature)) continue;
+        if (!IsForkDownload(setup) || !IsForkDownload(signature)) continue;
+        wstring body = JStr(&release, L"body").value_or(L"");
+        if (body.find(kBaselineMarker) == wstring::npos) continue;
+        anyCompatible = true;
+        if (CompareVersions(version, best ? best->Version : installedVersion) <= 0) continue;
         ReleaseInfo info;
         info.Version = version;
         info.Tag = tag;
-        info.Notes = JStr(&release, L"body").value_or(L"");
+        info.Notes = body;
         info.SetupUrl = *setup;
         info.SignatureUrl = *signature;
         info.SetupSize = size;
@@ -1574,12 +1586,20 @@ std::optional<ReleaseInfo> SelectNewer(const wstring& json, const wstring& insta
 }  // namespace
 
 std::optional<ReleaseInfo> FindNewer() {
-    std::string json = http::GetString(L"https://api.github.com/repos/" + wstring(build::kRepository) + L"/releases?per_page=30",
-                                       L"application/vnd.github+json");
-    return SelectNewer(Widen(json), build::kVersion);
+    std::string json = http::GetString(Widen(std::string(galaxy::update_source::kReleasesUrl)), L"application/vnd.github+json");
+    bool anyCompatible = false;
+    std::optional<ReleaseInfo> found = SelectNewer(Widen(json), build::kVersion, anyCompatible);
+    if (!anyCompatible) {
+        Fail(ErrorKind::InvalidData,
+             L"Local-Toaster-Dealer/nebula has no SSE2-compatible release for this PC yet. No update was installed.");
+    }
+    return found;
 }
 
 wstring Download(const ReleaseInfo& release, const wstring& directory, const std::function<void(long long)>& onBytes, const CancelToken& cancel) {
+    if (!IsForkDownload(release.SetupUrl) || !IsForkDownload(release.SignatureUrl)) {
+        Fail(ErrorKind::InvalidData, L"The update is not a release download of Local-Toaster-Dealer/nebula; nothing was installed.");
+    }
     const wstring folder = PathCombine(directory, L"update-" + release.Version);
     const wstring exe = PathCombine(folder, L"Nebula-Setup.exe");
     const wstring sig = exe + L".sig";

@@ -223,7 +223,7 @@ def main():
     s.add_argument("tag")
     s.add_argument("signed")
     s.add_argument("--unsigned", required=True)
-    s.add_argument("--repo", default="keepvaibin/nebula")
+    s.add_argument("--repo", default="Local-Toaster-Dealer/nebula")
     s.add_argument("--dry-run", action="store_true")
     s.add_argument("--no-wait", metavar="STATE", help="start the join and write what `wait` needs to STATE")
     for name, names in (("wait", ("tag", "signed")), ("stop", ("tag",))):
@@ -231,7 +231,7 @@ def main():
         for each in names:
             s.add_argument(each)
         s.add_argument("--state", required=True)
-        s.add_argument("--repo", default="keepvaibin/nebula")
+        s.add_argument("--repo", default="Local-Toaster-Dealer/nebula")
     a = p.parse_args()
     try:
         if a.command == "put":

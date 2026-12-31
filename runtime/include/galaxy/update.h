@@ -114,12 +114,15 @@ bool start_setup_update();
 // The rules, shared with the platform files and the tests.
 [[nodiscard]] int compare_versions(std::string_view a, std::string_view b) noexcept;
 [[nodiscard]] bool is_beta(std::string_view version) noexcept;  // any label after the numbers is a pre-release
-// The newest release in a GitHub release listing newer than `installed` that it takes (takes), with its package (a
-// release's `release_asset`, a beta's `beta_asset`), the package's manifest and the manifest's signature served over
-// HTTPS (HTTP to 127.0.0.1 only). is_list false: the answer is no release list (a rate limit's message, a captive
-// portal's page).
+// The newest release in the fork's release listing (galaxy/update_source.h) newer than `installed` that it takes (takes)
+// and that is built for x86-64 CPUs without SSE4.2: its package (a release's `release_asset`, a beta's `beta_asset`),
+// manifest and signature must be release downloads of the fork over HTTPS, and its notes must carry the fork's x86-64
+// baseline marker. is_list false: the answer is no release list (a rate limit's message, a captive portal's page).
+// `blocked`, when given: the fork has no compatible release at all, or a newer one is not marked compatible; the check
+// reports that as a failure and installs nothing.
 [[nodiscard]] std::optional<Release> select_newer(std::string_view listing_json, std::string_view installed,
-                                                  std::string_view release_asset, std::string_view beta_asset, bool& is_list);
+                                                  std::string_view release_asset, std::string_view beta_asset, bool& is_list,
+                                                  bool* blocked = nullptr);
 // Whether an install of `installed` updates to `version`'s channel: a release takes releases; a beta takes betas and
 // the releases after them (its final release among them).
 [[nodiscard]] bool takes(std::string_view installed, std::string_view version) noexcept;

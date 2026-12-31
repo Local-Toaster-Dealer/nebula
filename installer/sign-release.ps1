@@ -41,7 +41,7 @@ there again after an earlier signing) is made again, and an unsigned app beside 
 lacks a package or manifest is named and the script ends with an error: run it again once the workflow adds it. The
 While GitHub joins the app (some minutes), the other packages' signatures are made and sent. A failure on the way cancels that
 join, and the script says which files of this run the release has and that it is half signed: run it again. The
-release stays a draft: publish it on GitHub, or with gh release edit <tag> --repo keepvaibin/nebula --draft=false. A beta's files are named Nebula-Beta-...
+release stays a draft: publish it on GitHub, or with gh release edit <tag> --repo Local-Toaster-Dealer/nebula --draft=false. A beta's files are named Nebula-Beta-...
 
 Each package is hashed when it is in this script's own folder, and that SHA-256 is the one its manifest, its signature and
 SHA256SUMS stand for: right before a signature is made the file is hashed again, has to have the same, and the signature is made
@@ -56,7 +56,7 @@ from ANDROID_HOME or the default SDK folder).
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Tag,
-    [string]$Repository = 'keepvaibin/nebula',
+    [string]$Repository = 'Local-Toaster-Dealer/nebula',
     # The folder of the packages' tests (tools/release_verdict.py).
     [string]$Evidence = '',
     # Sign without those tests: only tools/release_verdict.py's question is left out. One of the two has to be given.

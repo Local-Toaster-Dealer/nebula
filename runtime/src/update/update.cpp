@@ -3,6 +3,7 @@
 // The update check's rules and its service (update.h). The platform's transport and install step are in
 // update_transport_*.cpp and update_install_*.cpp.
 #include "update_internal.h"
+#include "galaxy/update_source.h"
 #include "galaxy/path_text.h"
 #include "galaxy/ui/launcher_model.h"
 #include "galaxy/ui/settings_journal.h"
@@ -46,8 +47,9 @@ constexpr std::size_t kMaxManifestBytes = 4096u;
 constexpr std::size_t kMaxSignatureBytes = 65536u;
 constexpr std::uint64_t kMaxPackageBytes = 2ull << 30;  // a release without a size in the listing
 constexpr std::size_t kNotesLimit = ui::kNotesUnits;
-// As Nebula Setup reads it (installer/native/setup_engine.cpp, updater::FindNewer).
-constexpr const char* kReleasesUrl = "https://api.github.com/repos/keepvaibin/nebula/releases?per_page=30";
+// As Nebula Setup reads it (installer/native/setup_engine.cpp, updater::FindNewer). The fork's releases only
+// (galaxy/update_source.h): there is no upstream fallback.
+const std::string kReleasesUrl(update_source::kReleasesUrl);
 
 // ---- JSON: the subset a release listing and update-check.json use ----
 
@@ -269,9 +271,9 @@ void write_json_string(std::string& out, std::string_view text) {
 
 // ---- URLs ----
 
+// An asset address an update may use: a release download of the fork over HTTPS, and nothing else.
 bool served_safely(std::string_view url) {
-    if (url.starts_with("https://")) return url.size() > 8u;
-    return url.starts_with("http://127.0.0.1:") || url.starts_with("http://127.0.0.1/");  // the tests' server
+    return url.starts_with(update_source::kReleaseDownloadPrefix) && url.size() > update_source::kReleaseDownloadPrefix.size();
 }
 
 }  // namespace
@@ -329,7 +331,8 @@ bool takes(std::string_view installed, std::string_view version) noexcept {
 }
 
 std::optional<Release> select_newer(std::string_view listing_json, std::string_view installed, std::string_view release_asset,
-                                    std::string_view beta_asset, bool& is_list) {
+                                    std::string_view beta_asset, bool& is_list, bool* blocked) {
+    if (blocked != nullptr) *blocked = false;
     Json root;
     is_list = false;
     if (!JsonReader(listing_json).read(root)) return std::nullopt;
@@ -337,12 +340,15 @@ std::optional<Release> select_newer(std::string_view listing_json, std::string_v
     if (list == nullptr) return std::nullopt;
     is_list = true;
     std::optional<Release> best;
+    // A release of this channel built for x86-64 CPUs without SSE4.2: the fork's asset URLs and the baseline marker in
+    // its notes. No compatible release at all (the fork has none yet, or only unmarked ones) is not "up to date":
+    // `blocked` tells the check to report it.
+    bool any_compatible = false;
     for (const Json& item : *list) {
         if (!std::holds_alternative<JsonObject>(item.value) || item.flag("draft")) continue;
         const std::string tag = item.text("tag_name");
         const std::string version = tag.starts_with('v') ? tag.substr(1) : tag;
         if (version.empty() || !takes(installed, version)) continue;
-        if (compare_versions(version, best ? std::string_view(best->version) : installed) <= 0) continue;
         const std::string_view asset = is_beta(version) ? beta_asset : release_asset;
         if (asset.empty()) continue;
         Release release;
@@ -364,10 +370,20 @@ std::optional<Release> select_newer(std::string_view listing_json, std::string_v
                 release.manifest_signature_url = url;
             }
         }
-        if (!served_safely(release.package_url) || !served_safely(release.manifest_url) || !served_safely(release.manifest_signature_url)) continue;
-        release.notes = plain_notes(item.text("body"), kNotesLimit);
+        const std::string body = item.text("body");
+        if (!served_safely(release.package_url) || !served_safely(release.manifest_url) || !served_safely(release.manifest_signature_url) ||
+            body.find(update_source::kX86_64BaselineMarker) == std::string::npos) {
+            if (compare_versions(version, installed) > 0) {
+                if (blocked != nullptr) *blocked = true;
+            }
+            continue;
+        }
+        any_compatible = true;
+        if (compare_versions(version, best ? std::string_view(best->version) : installed) <= 0) continue;
+        release.notes = plain_notes(body, kNotesLimit);
         best = std::move(release);
     }
+    if (!any_compatible && blocked != nullptr) *blocked = true;
     return best;
 }
 
@@ -507,6 +523,7 @@ struct Check {
     bool done = false;
     bool kept = false;         // the answer is in update-check.json too (or there was none to keep)
     bool failed = false;
+    bool incompatible = false; // the fork has no SSE2-compatible release to offer (none, or none marked)
     bool unreachable = false;  // the probe's verdict, when it came first
     std::optional<Release> release;
 };
@@ -627,7 +644,10 @@ std::optional<Kept> read_kept(const std::filesystem::path& path) {
     release.manifest_url = root.text("manifestUrl");
     const double size = root.number("setupSize");
     release.package_bytes = size > 0.0 && size < 1e15 ? static_cast<std::uint64_t>(size) : 0u;
-    if (!release.package_url.empty() && !release.manifest_url.empty() && !release.manifest_signature_url.empty()) {
+    // Only release downloads of the fork: a kept answer written by an older build (or for the upstream repository) is
+    // dropped, so its package is never offered or downloaded.
+    if (!release.package_url.empty() && !release.manifest_url.empty() && !release.manifest_signature_url.empty() &&
+        served_safely(release.package_url) && served_safely(release.manifest_url) && served_safely(release.manifest_signature_url)) {
         kept.release = std::move(release);
     }
     return kept;
@@ -725,8 +745,15 @@ void start_check(Service& s) {
         std::string body;
         const int status = transport->get(kReleasesUrl, body, kMaxListingBytes, kCheckTimeoutMs);
         bool is_list = false;
+        bool blocked = false;
         std::optional<Release> release;
-        if (status == 200) release = select_newer(body, installed, release_asset, beta_asset, is_list);
+        if (status == 200) release = select_newer(body, installed, release_asset, beta_asset, is_list, &blocked);
+        if (is_list && blocked && !release) {
+            std::fprintf(stderr,
+                         "[update] %s has no release for this build that is marked as x86-64 SSE2 baseline compatible "
+                         "(%s). No update is offered and nothing is installed.\n",
+                         std::string(update_source::kRepository).c_str(), std::string(update_source::kX86_64BaselineMarker).c_str());
+        }
         Service& owner = service();
         if (is_list) {
             // Kept as the next start's answer (in memory now, on disk below); a failed check (offline, portal, rate
@@ -743,6 +770,7 @@ void start_check(Service& s) {
             std::lock_guard check_lock(check->mutex);
             check->done = true;
             check->failed = !is_list;
+            check->incompatible = is_list && blocked && !release;
             check->release = release;
             check->changed.notify_all();
         }
@@ -927,7 +955,7 @@ CheckState check_state() {
     if (check) {
         std::lock_guard check_lock(check->mutex);
         if (!check->done) return CheckState::Checking;
-        return check->failed ? CheckState::Failed : CheckState::UpToDate;
+        return check->failed || check->incompatible ? CheckState::Failed : CheckState::UpToDate;
     }
     return readable ? CheckState::UpToDate : CheckState::Idle;
 }

@@ -53,7 +53,12 @@ class UpdateException(val failure: UpdateFailure, message: String) : IOException
  * signing key or a lower version. An install from a store updates through the store: no check.
  */
 object Updates {
-    const val RELEASES_URL = "https://api.github.com/repos/keepvaibin/nebula/releases?per_page=30"
+    // The fork's releases only (as galaxy/update_source.h on the desktop): no upstream fallback.
+    const val RELEASES_URL = "https://api.github.com/repos/Local-Toaster-Dealer/nebula/releases?per_page=30"
+    // A release is compatible with this build only when its asset and signature are release downloads of the fork and
+    // its notes carry this x86-64 SSE2 baseline marker. Anything else is skipped and never installed.
+    private const val FORK_DOWNLOAD_PREFIX = "https://github.com/Local-Toaster-Dealer/nebula/releases/download/"
+    private const val BASELINE_MARKER = "<!-- nebula-x86-64-baseline: sse2 -->"
     private const val CHECK_INTERVAL_MS = 60L * 60L * 1000L
     private const val CONNECT_MS = 10_000
     private const val READ_MS = 15_000
@@ -161,6 +166,8 @@ object Updates {
             val tag = release.text("tag_name")
             val version = tag.removePrefix("v")
             if (!takes(installed, version)) continue
+            val body = release.text("body")
+            if (!body.contains(BASELINE_MARKER)) continue
             if (compareVersions(version, best?.version ?: installed) <= 0) continue
             val asset = assetName(version)
             var apk: String? = null
@@ -177,13 +184,14 @@ object Updates {
                     "$asset.sig" -> signature = item.text("browser_download_url")
                 }
             }
-            if (!https(apk) || !https(signature)) continue
-            best = Release(version, tag, plainNotes(release.text("body")), apk!!, signature!!, bytes)
+            if (!forkDownload(apk) || !forkDownload(signature)) continue
+            best = Release(version, tag, plainNotes(body), apk!!, signature!!, bytes)
         }
         return best
     }
 
-    private fun https(url: String?): Boolean = url != null && url.startsWith("https://")
+    private fun forkDownload(url: String?): Boolean =
+        url != null && url.startsWith(FORK_DOWNLOAD_PREFIX) && url.length > FORK_DOWNLOAD_PREFIX.length
 
     // A text field of the listing or the cache: "" when absent or JSON null (optString would give "null").
     private fun JSONObject.text(name: String): String = if (isNull(name)) "" else optString(name)

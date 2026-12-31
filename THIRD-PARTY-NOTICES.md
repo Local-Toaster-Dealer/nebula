@@ -171,7 +171,7 @@ from Intel's release when the player asks for XeSS, with Intel's license and its
 The built-in denoiser of the Ray Traced look is a plug-in, a library of its own that `tools/nrd_plugin/` builds from
 <https://github.com/NVIDIA-RTX/NRD> (tag v4.18.0). This software contains source code provided by NVIDIA Corporation.
 Copyright (c) 2022, NVIDIA CORPORATION. None of NRD's source, shaders or binaries is in Nebula's repository or in its
-packages. The plug-in's archive lies beside Nebula's packages on its own release page, <https://github.com/keepvaibin/nebula>,
+packages. The plug-in's archive lies beside Nebula's packages on its own release page, <https://github.com/Local-Toaster-Dealer/nebula>,
 and holds NVIDIA's license (`NRD-LICENSE.txt`) and a notice (`NOTICE-NVIDIA.txt`).
 It also contains MathLib (MIT, <https://github.com/NVIDIA-RTX/MathLib>), ShaderMake (MIT,
 <https://github.com/NVIDIA-RTX/ShaderMake>) and, on macOS, sse2neon (MIT, <https://github.com/DLTcollab/sse2neon>); the

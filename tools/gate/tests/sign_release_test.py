@@ -238,7 +238,7 @@ for given in ([], ["-SkipEvidence", "-Evidence", "evidence"]):
           "one of -Evidence and -SkipEvidence, never neither or both (%s): %r / %r" % (given, said[-500:], asked))
 
 PACKAGE = "Nebula-Linux-x64.tar.gz"
-got = "release download v2.0.0 --repo keepvaibin/nebula --pattern " + PACKAGE
+got = "release download v2.0.0 --repo Local-Toaster-Dealer/nebula --pattern " + PACKAGE
 said, asked = whole_script(True, source, checked={PACKAGE: None})
 check(got in asked and "release upload" in asked, "a download that is the run's file is signed: %r / %r" % (said[-500:], asked))
 said, asked = whole_script(True, source, checked={PACKAGE: b"the run checked another file"})

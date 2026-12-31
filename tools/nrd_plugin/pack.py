@@ -24,7 +24,7 @@ import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 TABLE = ROOT / "runtime/include/galaxy/nrd_packages.h"
-ADDRESS = "https://github.com/keepvaibin/nebula/releases/download"
+ADDRESS = "https://github.com/Local-Toaster-Dealer/nebula/releases/download"
 SYSTEMS = (("win64", "kNrdWin64", "nebula_nrd.dll"), ("linux64", "kNrdLinux64", "libnebula_nrd.so"),
            ("macos", "kNrdMacos", "libnebula_nrd.dylib"))
 TEXTS = ("NRD-LICENSE.txt", "NOTICE-NVIDIA.txt")

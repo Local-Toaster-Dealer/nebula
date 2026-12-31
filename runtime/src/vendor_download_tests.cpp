@@ -255,7 +255,7 @@ void pinned_files() {
                   part.entry + " has a SHA-256 and sizes");
         }
         const std::string url = table->url;
-        check(url.starts_with("https://github.com/keepvaibin/nebula/releases/download/") && url.ends_with(".zip") && std::strlen(table->sha256) == 64u,
+        check(url.starts_with("https://github.com/Local-Toaster-Dealer/nebula/releases/download/") && url.ends_with(".zip") && std::strlen(table->sha256) == 64u,
               "the denoiser comes from Nebula's own release over HTTPS");
         check(vd::download_megabytes(Package::Nrd) == 1u, "the denoiser reads 1 MB, not " + std::to_string(vd::download_megabytes(Package::Nrd)));
     } else {

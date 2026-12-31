@@ -408,7 +408,7 @@ def main():
         return
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("tag")
-    p.add_argument("--repo", default="keepvaibin/nebula")
+    p.add_argument("--repo", default="Local-Toaster-Dealer/nebula")
     p.add_argument("--run", type=int, help="the run's number, for one started by hand")
     p.add_argument("--work", type=pathlib.Path, help="a new folder for the downloads (a dry run keeps them there)")
     p.add_argument("--dry-run", action="store_true")
