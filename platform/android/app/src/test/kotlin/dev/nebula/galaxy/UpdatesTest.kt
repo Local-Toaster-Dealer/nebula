@@ -63,7 +63,7 @@ class UpdatesTest {
         val beta = "Nebula-Beta-Android.apk"
         val json = listOf(
             release("v2.1.0", apk, "$DOWNLOAD/v2.1.0/$apk", "$DOWNLOAD/v2.1.0/$apk.sig", draft = true),  // a draft
-            release("v2.0.2", apk, "$DOWNLOAD/v2.0.2/$apk", "$DOWNLOAD/v2.0.2/$apk.sig", body = MARKER + "\n" + "Notes"),
+            release("v2.0.2", apk, "$DOWNLOAD/v2.0.2/$apk", "$DOWNLOAD/v2.0.2/$apk.sig", body = MARKER + "\\n" + "Notes"),
             release("v2.0.3", apk, "http://github.com/Local-Toaster-Dealer/nebula/releases/download/v2.0.3/$apk", "$DOWNLOAD/v2.0.3/$apk.sig"),  // not over HTTPS
             release("v2.0.4", apk, "$DOWNLOAD/v2.0.4/$apk", null),  // no signature
             release("v2.1.0-beta.1", beta, "$DOWNLOAD/v2.1.0-beta.1/$beta", "$DOWNLOAD/v2.1.0-beta.1/$beta.sig"),  // the other channel
