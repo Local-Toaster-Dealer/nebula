@@ -20,6 +20,11 @@ import java.util.Base64
  * the signature check and the installer's answers.
  */
 class UpdatesTest {
+    companion object {
+        private const val MARKER = "<!-- nebula-x86-64-baseline: sse2 -->"
+        private const val DOWNLOAD = "https://github.com/Local-Toaster-Dealer/nebula/releases/download"
+    }
+
     @Test
     fun versionsInTheUpdatersOrder() {
         assertTrue(Updates.compareVersions("2.0.10", "2.0.9") > 0)
@@ -41,7 +46,7 @@ class UpdatesTest {
         assertEquals("Nebula-Android.apk", Updates.assetName("2.1.0"))
     }
 
-    private fun release(tag: String, asset: String, apkUrl: String?, sigUrl: String?, draft: Boolean = false, body: String? = "") =
+    private fun release(tag: String, asset: String, apkUrl: String?, sigUrl: String?, draft: Boolean = false, body: String? = MARKER) =
         buildString {
             append("{\"tag_name\":\"").append(tag).append("\",\"draft\":").append(draft)
             append(",\"body\":").append(if (body == null) "null" else "\"" + body + "\"")
@@ -57,18 +62,18 @@ class UpdatesTest {
         val apk = "Nebula-Android.apk"
         val beta = "Nebula-Beta-Android.apk"
         val json = listOf(
-            release("v2.1.0", apk, "https://h/a", "https://h/s", draft = true),  // a draft
-            release("v2.0.2", apk, "https://h/202", "https://h/202.sig", body = "Notes"),
-            release("v2.0.3", apk, "http://h/203", "https://h/203.sig"),  // not over HTTPS
-            release("v2.0.4", apk, "https://h/204", null),  // no signature
-            release("v2.1.0-beta.1", beta, "https://h/b1", "https://h/b1.sig"),  // the other channel
-            release("v1.9.0", apk, "https://h/190", "https://h/190.sig"),  // older
+            release("v2.1.0", apk, "$DOWNLOAD/v2.1.0/$apk", "$DOWNLOAD/v2.1.0/$apk.sig", draft = true),  // a draft
+            release("v2.0.2", apk, "$DOWNLOAD/v2.0.2/$apk", "$DOWNLOAD/v2.0.2/$apk.sig", body = MARKER + "\n" + "Notes"),
+            release("v2.0.3", apk, "http://github.com/Local-Toaster-Dealer/nebula/releases/download/v2.0.3/$apk", "$DOWNLOAD/v2.0.3/$apk.sig"),  // not over HTTPS
+            release("v2.0.4", apk, "$DOWNLOAD/v2.0.4/$apk", null),  // no signature
+            release("v2.1.0-beta.1", beta, "$DOWNLOAD/v2.1.0-beta.1/$beta", "$DOWNLOAD/v2.1.0-beta.1/$beta.sig"),  // the other channel
+            release("v1.9.0", apk, "$DOWNLOAD/v1.9.0/$apk", "$DOWNLOAD/v1.9.0/$apk.sig"),  // older
         ).joinToString(",", "[", "]")
         val offered = Updates.selectNewer(json, "2.0.0")
         assertEquals("2.0.2", offered?.version)
         assertEquals("v2.0.2", offered?.tag)
-        assertEquals("https://h/202", offered?.apkUrl)
-        assertEquals("https://h/202.sig", offered?.signatureUrl)
+        assertEquals("$DOWNLOAD/v2.0.2/$apk", offered?.apkUrl)
+        assertEquals("$DOWNLOAD/v2.0.2/$apk.sig", offered?.signatureUrl)
         assertEquals(7L, offered?.apkBytes)
         assertEquals("Notes", offered?.notes)
         assertNull("nothing newer than the newest", Updates.selectNewer(json, "2.0.2"))
@@ -87,12 +92,12 @@ class UpdatesTest {
         assertTrue(Updates.isBeta("2.0.0-beta.1") && !Updates.isBeta("2.0.0"))
         assertEquals("Nebula-Beta-Android.apk", Updates.assetName("2.0.0-beta.1"))
         val json = listOf(
-            release("v2.0.0-beta.1", "Nebula-Beta-Android.apk", "https://h/b1", "https://h/b1.sig"),
-            release("v2.0.0", "Nebula-Android.apk", "https://h/200", "https://h/200.sig"),
+            release("v2.0.0-beta.1", "Nebula-Beta-Android.apk", "$DOWNLOAD/v2.0.0-beta.1/Nebula-Beta-Android.apk", "$DOWNLOAD/v2.0.0-beta.1/Nebula-Beta-Android.apk.sig"),
+            release("v2.0.0", "Nebula-Android.apk", "$DOWNLOAD/v2.0.0/Nebula-Android.apk", "$DOWNLOAD/v2.0.0/Nebula-Android.apk.sig"),
         ).joinToString(",", "[", "]")
         assertEquals("2.0.0", Updates.selectNewer(json, "2.0.0-beta.1")?.version)
         assertEquals("2.0.0", Updates.selectNewer(json, "1.0.2")?.version)
-        val onlyBeta = "[" + release("v2.0.0-beta.1", "Nebula-Beta-Android.apk", "https://h/b1", "https://h/b1.sig") + "]"
+        val onlyBeta = "[" + release("v2.0.0-beta.1", "Nebula-Beta-Android.apk", "$DOWNLOAD/v2.0.0-beta.1/Nebula-Beta-Android.apk", "$DOWNLOAD/v2.0.0-beta.1/Nebula-Beta-Android.apk.sig") + "]"
         assertNull("a 1.0.2 install is not offered the beta", Updates.selectNewer(onlyBeta, "1.0.2"))
         assertNull("a beta install is not offered itself", Updates.selectNewer(onlyBeta, "2.0.0-beta.1"))
         assertTrue(!Updates.takes("1.0.2", "2.0.0-beta.1") && Updates.takes("2.0.0-beta.1", "2.0.0"))
@@ -101,16 +106,31 @@ class UpdatesTest {
     @Test
     fun aBetaInstallIsOfferedItsFinalRelease() {
         val json = listOf(
-            release("v2.1.0-beta.1", "Nebula-Beta-Android.apk", "https://h/b1", "https://h/b1.sig"),
-            release("v2.1.0", "Nebula-Android.apk", "https://h/210", "https://h/210.sig"),
-            release("v2.2.0-beta.1", "Nebula-Android.apk", "https://h/x", "https://h/x.sig"),  // a beta under the release's name
+            release("v2.1.0-beta.1", "Nebula-Beta-Android.apk", "$DOWNLOAD/v2.1.0-beta.1/Nebula-Beta-Android.apk", "$DOWNLOAD/v2.1.0-beta.1/Nebula-Beta-Android.apk.sig"),
+            release("v2.1.0", "Nebula-Android.apk", "$DOWNLOAD/v2.1.0/Nebula-Android.apk", "$DOWNLOAD/v2.1.0/Nebula-Android.apk.sig"),
+            release("v2.2.0-beta.1", "Nebula-Android.apk", "$DOWNLOAD/v2.2.0-beta.1/Nebula-Android.apk", "$DOWNLOAD/v2.2.0-beta.1/Nebula-Android.apk.sig"),  // a beta under the release's name
         ).joinToString(",", "[", "]")
         val offered = Updates.selectNewer(json, "2.1.0-beta.1")
         assertEquals("2.1.0", offered?.version)
-        assertEquals("https://h/210", offered?.apkUrl)
+        assertEquals("$DOWNLOAD/v2.1.0/Nebula-Android.apk", offered?.apkUrl)
         assertEquals("2.1.0", Updates.selectNewer(json, "2.0.0")?.version)
         assertNull("a release install is not offered a beta", Updates.selectNewer(json, "2.1.0"))
         assertTrue(Updates.takes("2.1.0-beta.1", "2.1.0") && !Updates.takes("2.1.0", "2.2.0-beta.1"))
+    }
+
+    @Test
+    fun aReleaseWithoutTheBaselineMarkerIsNotOffered() {
+        val apk = "Nebula-Android.apk"
+        val json = "[" + release("v2.0.2", apk, "$DOWNLOAD/v2.0.2/$apk", "$DOWNLOAD/v2.0.2/$apk.sig", body = "") + "]"
+        assertNull("the notes have no SSE2 baseline marker", Updates.selectNewer(json, "2.0.0"))
+    }
+
+    @Test
+    fun aReleaseUnderTheUpstreamDownloadsIsNotOffered() {
+        val apk = "Nebula-Android.apk"
+        val upstream = "https://github.com/keepvaibin/nebula/releases/download/v2.0.2"
+        val json = "[" + release("v2.0.2", apk, "$upstream/$apk", "$upstream/$apk.sig") + "]"
+        assertNull("the upstream repository's downloads", Updates.selectNewer(json, "2.0.0"))
     }
 
     @Test
