@@ -14,11 +14,7 @@ namespace {
 
 // installer/release-public-key.xml's modulus (the key the Windows setups are signed with; update_tests checks the copy).
 constexpr std::string_view kReleaseModulus =
-    "rUk5e121s2AdrxlsfX2k8jjcuGmiMrgQ2vqzUq3k0ed5/VjFko4leTGUpcCtDSjlR+UToFHSdmubvhB4yPFMRptscbBzEyNyKYHO6EBp+RY7iBldBN0piup"
-    "FpxTWiXHPklRiBIZHDjERcWFY/PrwyYS5SMnJ7eWL7AvFCVSU97+xJBJgQ9G3ZEaxqQyHD6OBSpwGyHuI8t9m8yx63fsmA53JdDCFPIf1PuDp6BBACfsMBq47W1"
-    "TMH61UxjLC4m9ToLgsCe1qVfwLAt3KZS8SCGTI0txejW2kydWdo5dsRhqP5TJpSy289S3pjQYjIB1wHvNyafifyikS6D8BN2z1crP9lGykOD2vBy+e5vfR5BYu/"
-    "ziXlCVKBfA95833NxFfGoWyZZhZGNV3gzkX5gEdfJe4kb5bQnGYfAKcw5lhdMufv6QLjlKVD5RTgORobOa0ivKzt3JdIb0jpX/xVwgHe2aNVo+LlyjgMc1eOy4I"
-    "JnMYfdtzDctbUVjQPiuZv5PN";
+    "4t7e9RZzFQXLHj8ALskfyl2I3NcL5O0G7jT8GWunrR78h3MxbRdTT90JLp5XYvWny/ctbrabvU/h0/SpqVOt11hjSrgDimLL/ZrHEILcqsWzQurmUgJD7/c53tSHdGENQxL9RxVBgKYA7Pwt690k6gXChILLYnxGNEPNZt+l0hMVa5vjrGrNmoQv6pW5i8VQ6vDuaS+S9j1cC9MmghwR2e/GQ1/Ip8Ys6747MWMIpmcyiEN5RI91i4cBrc6M1nXgNv7tK4dctbE+EnniFxvN5FaGhy6K1qAuDABq9VHKsSzdvNQfkZc1g6+hcVpYUmUC4GVJRinR4HaN/e8ct2AgHrJS9HVkL/nXVfEonpNmH8IieGya3eBOU90rev2KrVUjvWbsARkFjy5hKTzy88Fj1Xauu335y86ruo++pmEu0PfZCd0QC+3sPTdqcGWbWLKza0adqE1ECj6K32MKQwr7qj4u9EUYAHrS83AAsWgFx+xTGp/DFHtPQbxGzgVKQ4NJ";
 constexpr std::uint32_t kReleaseExponent = 65537u;  // AQAB
 // Tests: a key of their own (set before any check runs).
 std::string_view g_modulus = kReleaseModulus;
